@@ -1239,7 +1239,2038 @@
         // ==========================================
         const STORAGE_KEY = 'ri3d_platform_data_v3';
         const FIREBASE_URL_KEY = 'ri3d_firebase_url';
+        const ACTIVE_TAB_KEY = 'ri3d_active_tab';
+        const FIREBASE_PATH = 'ri3d_platform';
+        const LOW_STOCK_THRESHOLD = 200;
+        const FILAMENT_DIAMETER_CM = 0.175;
 
         const MONTH_NAMES_PT = [
             'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-            'Julho', 'Agosto', 'Setembro', 'Out
+            'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+        ];
+        const MONTH_SHORT_PT = MONTH_NAMES_PT.map(m => m.slice(0, 3));
+
+        const MATERIAL_DENSITIES = {
+            PLA: 1.24, PETG: 1.27, ABS: 1.04, ASA: 1.07, TPU: 1.21, Nylon: 1.14, Resina: 1.10
+        };
+
+        const STATUS_LIST = ['Pendente', 'Em Produção', 'Concluído', 'Cancelado'];
+        const STATUS_STYLES = {
+            'Pendente':    { label: 'Orçamento Pendente', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/40', icon: 'fa-hourglass-half' },
+            'Em Produção': { label: 'Em Produção', cls: 'bg-ri-blue/15 text-ri-glow border-ri-blue/40', icon: 'fa-gears' },
+            'Concluído':   { label: 'Concluído', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40', icon: 'fa-circle-check' },
+            'Cancelado':   { label: 'Cancelado', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/40', icon: 'fa-ban' }
+        };
+
+        const DEFAULT_SETTINGS = {
+            studioName: 'RI 3D',
+            slogan: 'Impressão que transforma ideias',
+            phone: '',
+            pix: '',
+            kwhPrice: 0.95,
+            laborRate: 30
+        };
+
+        function createEmptyState() {
+            return {
+                version: 3,
+                updatedAt: 0,
+                settings: { ...DEFAULT_SETTINGS },
+                printers: [],
+                filaments: [],
+                quotes: [],
+                consumption: [],
+                draft: null,
+                nextQuoteNumber: 1
+            };
+        }
+
+        function normalizeState(raw) {
+            const base = createEmptyState();
+            if (!raw || typeof raw !== 'object') return base;
+            const s = { ...base, ...raw };
+            s.settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
+            ['printers', 'filaments', 'quotes', 'consumption'].forEach(k => {
+                s[k] = Array.isArray(raw[k]) ? raw[k].filter(Boolean) : [];
+            });
+            s.quotes.forEach(q => {
+                q.input = q.input || {};
+                q.input.amsSlots = Array.isArray(q.input.amsSlots) ? q.input.amsSlots.filter(Boolean) : [];
+                q.calc = q.calc || computeQuote(q.input);
+                q.calc.materials = Array.isArray(q.calc.materials) ? q.calc.materials.filter(Boolean) : [];
+            });
+            if (s.draft && !Array.isArray(s.draft.amsSlots)) s.draft.amsSlots = [];
+            const maxNumber = s.quotes.reduce((m, q) => Math.max(m, Number(q.number) || 0), 0);
+            s.nextQuoteNumber = Math.max(Number(s.nextQuoteNumber) || 1, maxNumber + 1);
+            s.updatedAt = Number(s.updatedAt) || 0;
+            return s;
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return null;
+                return normalizeState(JSON.parse(raw));
+            } catch (err) {
+                console.error('Falha ao carregar dados locais', err);
+                return null;
+            }
+        }
+
+        let state = createEmptyState();
+        let autosaveTimer = null;
+
+        function saveState(opts = {}) {
+            if (!opts.keepTimestamp) state.updatedAt = Date.now();
+            setAutosaveBadge('saving');
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                clearTimeout(autosaveTimer);
+                autosaveTimer = setTimeout(() => setAutosaveBadge('saved'), 350);
+            } catch (err) {
+                console.error(err);
+                setAutosaveBadge('error');
+                showToast('Não foi possível salvar no navegador (armazenamento cheio ou bloqueado).', 'error');
+            }
+            if (!opts.skipCloud) scheduleCloudPush();
+        }
+
+        function setAutosaveBadge(mode) {
+            const dot = document.getElementById('autosave-dot');
+            const text = document.getElementById('autosave-text');
+            if (!dot || !text) return;
+            dot.className = 'w-2 h-2 rounded-full';
+            if (mode === 'saving') {
+                dot.classList.add('bg-amber-400', 'animate-pulse');
+                text.textContent = 'Salvando...';
+            } else if (mode === 'error') {
+                dot.classList.add('bg-rose-500');
+                text.textContent = 'Erro ao salvar';
+            } else {
+                dot.classList.add('bg-emerald-400');
+                const t = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                text.textContent = getFirebaseUrl() ? `Salvo + nuvem • ${t}` : `Salvo automaticamente • ${t}`;
+            }
+        }
+
+        // ==========================================
+        // 2. HELPERS
+        // ==========================================
+        function uid(prefix) {
+            return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+        }
+        function num(v) {
+            if (v === null || v === undefined || v === '') return 0;
+            const n = parseFloat(String(v).replace(',', '.'));
+            return Number.isFinite(n) ? n : 0;
+        }
+        function pos(v) { return Math.max(0, num(v)); }
+        function esc(str) {
+            return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+        function safeHex(hex) {
+            return /^#[0-9a-fA-F]{6}$/.test(hex || '') ? hex : '#64748b';
+        }
+        const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+        function fmtBRL(v) { return BRL.format(Number.isFinite(v) ? v : 0); }
+        function fmtG(v) { return `${Math.round(v || 0).toLocaleString('pt-BR')} g`; }
+        function fmtKg(g) { return `${((g || 0) / 1000).toFixed(2)} kg`; }
+        function fmtDate(ts) { return ts ? new Date(ts).toLocaleDateString('pt-BR') : '--'; }
+        function fmtDuration(hours) {
+            const totalMin = Math.round((hours || 0) * 60);
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            return `${h}h${String(m).padStart(2, '0')}min`;
+        }
+        function pad(n) { return String(n || 0).padStart(3, '0'); }
+        function monthKey(ts) {
+            const d = new Date(ts);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+        function getFilament(id) { return state.filaments.find(f => f.id === id) || null; }
+        function getPrinter(id) { return state.printers.find(p => p.id === id) || null; }
+        function getQuote(id) { return state.quotes.find(q => q.id === id) || null; }
+        function filLabel(f) { return `${f.brand} ${f.material} — ${f.colorName}`; }
+        function filamentLengthM(grams, density) {
+            const area = Math.PI * Math.pow(FILAMENT_DIAMETER_CM / 2, 2);
+            const d = density > 0 ? density : 1.24;
+            return grams / (d * area) / 100;
+        }
+        function setText(id, value) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = value;
+        }
+        function chartsAvailable() { return typeof window.Chart !== 'undefined'; }
+
+        // ==========================================
+        // 3. TOASTS, MODALS & TABS
+        // ==========================================
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const styles = {
+                success: 'border-emerald-500/50 text-emerald-200 fa-circle-check text-emerald-400',
+                error: 'border-rose-500/50 text-rose-200 fa-circle-exclamation text-rose-400',
+                warning: 'border-amber-500/50 text-amber-200 fa-triangle-exclamation text-amber-400',
+                info: 'border-ri-blue/50 text-sky-200 fa-circle-info text-ri-glow'
+            };
+            const [border, txt, icon, iconColor] = (styles[type] || styles.info).split(' ');
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto flex items-start gap-2.5 max-w-sm bg-ri-surface/95 backdrop-blur border ${border} ${txt} rounded-xl px-4 py-3 text-xs shadow-2xl shadow-black/50 transition-all duration-300 opacity-0 translate-y-2`;
+            el.innerHTML = `<i class="fa-solid ${icon} ${iconColor} mt-0.5"></i><span>${esc(message)}</span>`;
+            container.appendChild(el);
+            requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+            setTimeout(() => {
+                el.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => el.remove(), 300);
+            }, 3800);
+        }
+
+        function openModal(id) {
+            const modal = document.getElementById(id);
+            if (!modal) return;
+            if (id === 'modal-settings') renderSettingsModal();
+            if (id === 'modal-cloud') renderCloudModal();
+            modal.classList.remove('hidden');
+            document.body.classList.add('overflow-hidden');
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            if (!modal) return;
+            modal.classList.add('hidden');
+            const anyOpen = Array.from(document.querySelectorAll('[id^="modal-"]')).some(m => !m.classList.contains('hidden'));
+            if (!anyOpen) document.body.classList.remove('overflow-hidden');
+        }
+
+        const TAB_NAMES = ['dashboard', 'calculator', 'quotes', 'filaments'];
+        const TAB_ACTIVE_CLS = ['bg-ri-blue', 'text-white', 'shadow-md', 'shadow-ri-blue/25', 'font-semibold', 'active'];
+        const TAB_INACTIVE_CLS = ['text-slate-400', 'hover:text-white', 'hover:bg-ri-card', 'font-medium'];
+
+        function switchTab(name) {
+            if (!TAB_NAMES.includes(name)) name = 'dashboard';
+            TAB_NAMES.forEach(t => {
+                const section = document.getElementById(`tab-${t}`);
+                const btn = document.getElementById(`tab-btn-${t}`);
+                if (section) section.classList.toggle('hidden', t !== name);
+                if (btn) {
+                    if (t === name) {
+                        btn.classList.remove(...TAB_INACTIVE_CLS);
+                        btn.classList.add(...TAB_ACTIVE_CLS);
+                    } else {
+                        btn.classList.remove(...TAB_ACTIVE_CLS);
+                        btn.classList.add(...TAB_INACTIVE_CLS);
+                    }
+                }
+            });
+            try { localStorage.setItem(ACTIVE_TAB_KEY, name); } catch (e) { /* ignore */ }
+            if (name === 'dashboard') renderDashboard();
+            if (name === 'calculator') renderCalculator();
+            if (name === 'quotes') renderQuotes();
+            if (name === 'filaments') { renderFilaments(); renderConsumptionSection(); }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ==========================================
+        // 4. CALCULATOR (PRECIFICAÇÃO)
+        // ==========================================
+        let calcMode = 'single';
+        let amsSlots = [];
+        let editingQuoteId = null;
+        let costChart = null;
+        let draftTimer = null;
+
+        const CALC_FIELDS = {
+            projectName: 'calc-project-name',
+            clientName: 'calc-client-name',
+            clientContact: 'calc-client-contact',
+            quantity: 'calc-quantity',
+            status: 'calc-initial-status',
+            filamentId: 'calc-filament-select',
+            filPrice: 'calc-fil-price',
+            weight: 'calc-weight',
+            amsNotes: 'calc-ams-notes',
+            printerId: 'calc-printer-select',
+            hours: 'calc-hours',
+            minutes: 'calc-minutes',
+            watts: 'calc-watts',
+            kwhPrice: 'calc-kwh-price',
+            printerCost: 'calc-printer-cost',
+            lifespan: 'calc-printer-lifespan',
+            maint: 'calc-printer-maint',
+            laborMin: 'calc-labor-min',
+            laborRate: 'calc-labor-rate',
+            extras: 'calc-extras',
+            failureRate: 'calc-failure-rate',
+            markup: 'calc-markup',
+            notes: 'calc-quote-notes',
+            overridePrice: 'calc-override-price'
+        };
+        const TEXT_FIELDS = new Set(['projectName', 'clientName', 'clientContact', 'status', 'filamentId', 'amsNotes', 'printerId', 'notes']);
+
+        function readCalcForm() {
+            const data = {};
+            Object.entries(CALC_FIELDS).forEach(([key, id]) => {
+                const el = document.getElementById(id);
+                const raw = el ? el.value : '';
+                if (TEXT_FIELDS.has(key)) data[key] = raw;
+                else if (key === 'overridePrice') data[key] = raw === '' ? null : pos(raw);
+                else data[key] = num(raw);
+            });
+            data.mode = calcMode;
+            data.amsSlots = amsSlots.map(s => ({ ...s }));
+            return data;
+        }
+
+        function setSelectValue(el, value, fallback) {
+            if (!el) return;
+            const exists = Array.from(el.options).some(o => o.value === value);
+            el.value = exists ? value : fallback;
+        }
+
+        function writeCalcForm(data) {
+            renderFilamentSelects();
+            renderPrinterSelect();
+            Object.entries(CALC_FIELDS).forEach(([key, id]) => {
+                const el = document.getElementById(id);
+                if (!el || data[key] === undefined) return;
+                if (key === 'filamentId' || key === 'printerId') setSelectValue(el, data[key], 'custom');
+                else if (key === 'status') setSelectValue(el, data[key], 'Pendente');
+                else el.value = data[key] === null ? '' : data[key];
+            });
+            amsSlots = Array.isArray(data.amsSlots) ? data.amsSlots.map(s => ({ ...s })) : [];
+            applyModeUI(data.mode === 'ams' ? 'ams' : 'single');
+            renderAmsSlots();
+            updateEditingBadge();
+            renderCalculator();
+        }
+
+        function computeQuote(input) {
+            input = input || {};
+            const qty = Math.max(1, Math.round(num(input.quantity)) || 1);
+            let materials = [];
+            if (input.mode === 'ams') {
+                materials = (input.amsSlots || []).map((s, i) => {
+                    const fil = s.filamentId ? getFilament(s.filamentId) : null;
+                    return {
+                        filamentId: s.filamentId || null,
+                        label: s.label || (fil ? filLabel(fil) : `Slot ${i + 1} (avulso)`),
+                        material: s.material || (fil ? fil.material : 'Avulso'),
+                        colorHex: safeHex(s.colorHex || (fil ? fil.colorHex : '')),
+                        gramsUnit: pos(s.grams),
+                        pricePerKg: pos(s.pricePerKg)
+                    };
+                });
+            } else {
+                const fil = input.filamentId && input.filamentId !== 'custom' ? getFilament(input.filamentId) : null;
+                const prevMat = input._snapshotMaterial;
+                materials = [{
+                    filamentId: fil ? fil.id : (prevMat ? prevMat.filamentId : null),
+                    label: fil ? filLabel(fil) : (prevMat ? prevMat.label : 'Filamento personalizado / avulso'),
+                    material: fil ? fil.material : (prevMat ? prevMat.material : 'Avulso'),
+                    colorHex: safeHex(fil ? fil.colorHex : (prevMat ? prevMat.colorHex : '#94a3b8')),
+                    gramsUnit: pos(input.weight),
+                    pricePerKg: pos(input.filPrice)
+                }];
+            }
+            materials.forEach(m => { m.costUnit = m.gramsUnit / 1000 * m.pricePerKg; });
+
+            const unitWeight = materials.reduce((a, m) => a + m.gramsUnit, 0);
+            const materialUnit = materials.reduce((a, m) => a + m.costUnit, 0);
+            const hoursUnit = pos(input.hours) + pos(input.minutes) / 60;
+            const energyUnit = pos(input.watts) / 1000 * hoursUnit * pos(input.kwhPrice);
+            const lifespan = pos(input.lifespan);
+            const machineUnit = ((lifespan > 0 ? pos(input.printerCost) / lifespan : 0) + pos(input.maint)) * hoursUnit;
+            const laborUnit = pos(input.laborMin) / 60 * pos(input.laborRate);
+            const extrasUnit = pos(input.extras);
+            const baseUnit = materialUnit + energyUnit + machineUnit + laborUnit + extrasUnit;
+            const riskUnit = baseUnit * pos(input.failureRate) / 100;
+            const unitCost = baseUnit + riskUnit;
+            const suggestedUnitPrice = unitCost * (1 + pos(input.markup) / 100);
+            const suggestedTotal = suggestedUnitPrice * qty;
+            const totalCost = unitCost * qty;
+            const override = input.overridePrice !== null && input.overridePrice !== undefined && input.overridePrice !== '' && num(input.overridePrice) > 0
+                ? num(input.overridePrice) : null;
+            const finalTotal = override !== null ? override : suggestedTotal;
+            const profit = finalTotal - totalCost;
+
+            return {
+                qty,
+                mode: input.mode === 'ams' ? 'ams' : 'single',
+                materials,
+                unitWeight,
+                totalWeight: unitWeight * qty,
+                hoursUnit,
+                unit: { material: materialUnit, energy: energyUnit, machine: machineUnit, labor: laborUnit, extras: extrasUnit, risk: riskUnit },
+                totals: {
+                    material: materialUnit * qty, energy: energyUnit * qty, machine: machineUnit * qty,
+                    labor: laborUnit * qty, extras: extrasUnit * qty, risk: riskUnit * qty
+                },
+                unitCost,
+                totalCost,
+                suggestedUnitPrice,
+                suggestedTotal,
+                overridden: override !== null,
+                finalTotal,
+                finalUnit: finalTotal / qty,
+                profit,
+                margin: finalTotal > 0 ? profit / finalTotal * 100 : 0
+            };
+        }
+
+        function renderCalculator() {
+            const input = readCalcForm();
+            const c = computeQuote(input);
+
+            setText('res-qty-badge', `${c.qty} ${c.qty === 1 ? 'unidade' : 'unidades'}`);
+            setText('res-total-cost', fmtBRL(c.totalCost));
+            setText('res-unit-cost', `${fmtBRL(c.unitCost)} / un`);
+            setText('res-sale-price', fmtBRL(c.finalTotal));
+            setText('res-unit-price', c.overridden
+                ? `${fmtBRL(c.finalUnit)} / un • sugerido ${fmtBRL(c.suggestedTotal)}`
+                : `${fmtBRL(c.finalUnit)} / un`);
+
+            const profitEl = document.getElementById('res-net-profit');
+            if (profitEl) {
+                profitEl.textContent = `${fmtBRL(c.profit)} (${c.margin.toFixed(1)}%)`;
+                profitEl.classList.toggle('text-emerald-400', c.profit >= 0);
+                profitEl.classList.toggle('text-rose-400', c.profit < 0);
+            }
+
+            setText('bk-material', fmtBRL(c.totals.material));
+            setText('bk-energy', fmtBRL(c.totals.energy));
+            setText('bk-machine', fmtBRL(c.totals.machine));
+            setText('bk-labor', fmtBRL(c.totals.labor));
+            setText('bk-extras', fmtBRL(c.totals.extras));
+            setText('bk-risk', fmtBRL(c.totals.risk));
+
+            // Comprimento estimado (modo cor única)
+            const fil = getFilament(input.filamentId);
+            setText('calc-length-est', `~${filamentLengthM(pos(input.weight), fil ? num(fil.density) : 1.24).toFixed(1)} m (1.75mm)`);
+
+            // AMS
+            setText('ams-slots-count-label', `${amsSlots.length} ${amsSlots.length === 1 ? 'slot' : 'slots'}`);
+            setText('ams-total-weight-display', fmtG(c.mode === 'ams' ? c.unitWeight : 0));
+            setText('ams-total-cost-display', fmtBRL(c.mode === 'ams' ? c.unit.material : 0));
+            const amsBox = document.getElementById('res-ams-breakdown');
+            if (amsBox) {
+                amsBox.classList.toggle('hidden', c.mode !== 'ams');
+                if (c.mode === 'ams') {
+                    setText('res-ams-total-g', `${Math.round(c.totalWeight).toLocaleString('pt-BR')}g total`);
+                    document.getElementById('res-ams-items-list').innerHTML = c.materials.length
+                        ? c.materials.map(m => `
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="flex items-center gap-1.5 text-slate-300 truncate">
+                                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 border border-white/20" style="background:${safeHex(m.colorHex)}"></span>
+                                    <span class="truncate">${esc(m.label)}</span>
+                                </span>
+                                <span class="font-mono text-slate-200 whitespace-nowrap">${fmtG(m.gramsUnit * c.qty)} • ${fmtBRL(m.costUnit * c.qty)}</span>
+                            </div>`).join('')
+                        : '<p class="text-slate-500">Nenhum slot configurado.</p>';
+                }
+            }
+
+            renderCostChart(c);
+            return c;
+        }
+
+        function renderCostChart(c) {
+            if (!chartsAvailable()) return;
+            const canvas = document.getElementById('costChart');
+            if (!canvas) return;
+            const values = [c.totals.material, c.totals.energy, c.totals.machine, c.totals.labor, c.totals.extras, c.totals.risk].map(v => +v.toFixed(2));
+            const hasData = values.some(v => v > 0);
+            const data = hasData ? values : [1];
+            const colors = hasData ? ['#0077ff', '#38bdf8', '#94a3b8', '#10b981', '#a855f7', '#f43f5e'] : ['#252d3a'];
+            const labels = hasData ? ['Material', 'Energia', 'Deprec./Manut.', 'Mão de Obra', 'Extras', 'Reserva Falha'] : ['Sem dados'];
+            if (costChart) {
+                costChart.data.labels = labels;
+                costChart.data.datasets[0].data = data;
+                costChart.data.datasets[0].backgroundColor = colors;
+                costChart.update('none');
+                return;
+            }
+            costChart = new Chart(canvas, {
+                type: 'doughnut',
+                data: { labels, datasets: [{ data, backgroundColor: colors, borderColor: '#13171e', borderWidth: 2 }] },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '68%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: ctx => hasDataLabel(ctx) } }
+                    }
+                }
+            });
+        }
+        function hasDataLabel(ctx) {
+            return ctx.label === 'Sem dados' ? 'Sem dados' : `${ctx.label}: ${fmtBRL(ctx.parsed)}`;
+        }
+
+        function onCalculatorInput() {
+            renderCalculator();
+            scheduleDraftSave();
+        }
+
+        function scheduleDraftSave() {
+            clearTimeout(draftTimer);
+            setAutosaveBadge('saving');
+            draftTimer = setTimeout(() => {
+                state.draft = { ...readCalcForm(), editingQuoteId };
+                saveState();
+            }, 500);
+        }
+
+        function onSelectFilament() {
+            const sel = document.getElementById('calc-filament-select');
+            const fil = getFilament(sel.value);
+            if (fil) document.getElementById('calc-fil-price').value = num(fil.pricePerKg).toFixed(2);
+            onCalculatorInput();
+        }
+
+        function onSelectPrinter() {
+            const sel = document.getElementById('calc-printer-select');
+            const p = getPrinter(sel.value);
+            if (p) {
+                document.getElementById('calc-watts').value = num(p.watts);
+                document.getElementById('calc-printer-cost').value = num(p.cost);
+                document.getElementById('calc-printer-lifespan').value = num(p.lifespan);
+                document.getElementById('calc-printer-maint').value = num(p.maint).toFixed(2);
+            }
+            onCalculatorInput();
+        }
+
+        // ---------- Multicor (AMS) ----------
+        function makeAmsSlot(fil, grams) {
+            return fil
+                ? { filamentId: fil.id, label: filLabel(fil), material: fil.material, colorHex: safeHex(fil.colorHex), pricePerKg: num(fil.pricePerKg), grams }
+                : { filamentId: null, label: '', material: 'Avulso', colorHex: '#94a3b8', pricePerKg: pos(document.getElementById('calc-fil-price')?.value) || 110, grams };
+        }
+
+        function nextUnusedFilament() {
+            const used = new Set(amsSlots.map(s => s.filamentId).filter(Boolean));
+            return state.filaments.find(f => !used.has(f.id)) || null;
+        }
+
+        function applyModeUI(mode) {
+            calcMode = mode;
+            document.getElementById('single-color-section').classList.toggle('hidden', mode === 'ams');
+            document.getElementById('ams-color-section').classList.toggle('hidden', mode !== 'ams');
+            const on = ['bg-ri-blue', 'text-white', 'shadow'];
+            const off = ['text-slate-400', 'hover:text-white'];
+            const btnSingle = document.getElementById('btn-mode-single');
+            const btnAms = document.getElementById('btn-mode-ams');
+            [[btnSingle, mode === 'single'], [btnAms, mode === 'ams']].forEach(([btn, active]) => {
+                btn.classList.remove(...(active ? off : on));
+                btn.classList.add(...(active ? on : off));
+            });
+        }
+
+        function setPrintMode(mode) {
+            mode = mode === 'ams' ? 'ams' : 'single';
+            if (mode === 'ams' && amsSlots.length === 0) {
+                const singleFil = getFilament(document.getElementById('calc-filament-select').value);
+                const weight = pos(document.getElementById('calc-weight').value);
+                const first = singleFil || nextUnusedFilament();
+                amsSlots.push(makeAmsSlot(first, singleFil ? weight : Math.round(weight / 2) || 20));
+                amsSlots.push(makeAmsSlot(nextUnusedFilament(), singleFil ? 20 : Math.round(weight / 2) || 20));
+            }
+            applyModeUI(mode);
+            renderAmsSlots();
+            onCalculatorInput();
+        }
+
+        function addAmsSlot() {
+            if (calcMode !== 'ams') applyModeUI('ams');
+            amsSlots.push(makeAmsSlot(nextUnusedFilament(), 20));
+            renderAmsSlots();
+            onCalculatorInput();
+        }
+
+        function quickAddAmsSlot() {
+            if (calcMode !== 'ams') {
+                setPrintMode('ams');
+                showToast('Modo Multicor (AMS) ativado.', 'info');
+            } else {
+                addAmsSlot();
+            }
+            document.getElementById('ams-color-section').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function applyPreset4AmsSlots() {
+            if (calcMode !== 'ams') applyModeUI('ams');
+            while (amsSlots.length < 4) amsSlots.push(makeAmsSlot(nextUnusedFilament(), 20));
+            renderAmsSlots();
+            onCalculatorInput();
+            showToast('Preset de 4 slots AMS aplicado.', 'info');
+        }
+
+        function resetExtraAmsSlots() {
+            if (amsSlots.length <= 2) {
+                showToast('Não há slots extras para remover.', 'info');
+                return;
+            }
+            amsSlots = amsSlots.slice(0, 2);
+            renderAmsSlots();
+            onCalculatorInput();
+            showToast('Slots extras removidos (mantidos 2).', 'info');
+        }
+
+        function removeAmsSlot(index) {
+            if (amsSlots.length <= 1) {
+                showToast('O modo multicor precisa de pelo menos 1 slot.', 'warning');
+                return;
+            }
+            amsSlots.splice(index, 1);
+            renderAmsSlots();
+            onCalculatorInput();
+        }
+
+        function onAmsSlotFilamentChange(index, value) {
+            const fil = getFilament(value);
+            const grams = amsSlots[index] ? amsSlots[index].grams : 20;
+            amsSlots[index] = fil ? makeAmsSlot(fil, grams) : { ...makeAmsSlot(null, grams), pricePerKg: amsSlots[index]?.pricePerKg || 110 };
+            renderAmsSlots();
+            onCalculatorInput();
+        }
+
+        function updateAmsSlotField(index, field, value) {
+            const slot = amsSlots[index];
+            if (!slot) return;
+            if (field === 'colorHex') {
+                slot.colorHex = safeHex(value);
+                const sw = document.getElementById(`ams-swatch-${index}`);
+                if (sw) sw.style.background = slot.colorHex;
+            } else if (field === 'label') {
+                slot.label = value;
+            } else {
+                slot[field] = pos(value);
+            }
+            onCalculatorInput();
+        }
+
+        function filamentOptionsHTML(selectedId, includeCustom = true) {
+            let html = includeCustom ? '<option value="custom">-- Personalizado / Avulso --</option>' : '';
+            html += state.filaments.map(f =>
+                `<option value="${esc(f.id)}" ${f.id === selectedId ? 'selected' : ''}>${esc(filLabel(f))} (${Math.round(num(f.remWeight))}g)</option>`
+            ).join('');
+            return html;
+        }
+
+        function renderAmsSlots() {
+            const container = document.getElementById('ams-slots-container');
+            if (!container) return;
+            container.innerHTML = amsSlots.map((s, i) => {
+                const isCustom = !s.filamentId || !getFilament(s.filamentId);
+                return `
+                <div class="bg-ri-dark border border-ri-border rounded-xl p-3 grid grid-cols-12 gap-2.5 items-end">
+                    <div class="col-span-12 sm:col-span-5">
+                        <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 mb-1">
+                            <span id="ams-swatch-${i}" class="w-3 h-3 rounded-full border border-white/25" style="background:${safeHex(s.colorHex)}"></span>
+                            Slot ${i + 1}
+                        </label>
+                        <select onchange="onAmsSlotFilamentChange(${i}, this.value)" class="w-full bg-ri-surface border border-ri-border rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-ri-blue">
+                            ${filamentOptionsHTML(isCustom ? 'custom' : s.filamentId)}
+                        </select>
+                    </div>
+                    ${isCustom ? `
+                    <div class="col-span-8 sm:col-span-3">
+                        <label class="block text-[11px] text-slate-500 mb-1">Cor / Nome</label>
+                        <div class="flex gap-1.5">
+                            <input type="color" value="${safeHex(s.colorHex)}" oninput="updateAmsSlotField(${i}, 'colorHex', this.value)" class="w-9 h-[34px] bg-ri-surface border border-ri-border rounded-lg cursor-pointer flex-shrink-0">
+                            <input type="text" value="${esc(s.label)}" placeholder="Ex: Branco" oninput="updateAmsSlotField(${i}, 'label', this.value)" class="w-full min-w-0 bg-ri-surface border border-ri-border rounded-lg px-2 py-2 text-xs text-white focus:outline-none focus:border-ri-blue">
+                        </div>
+                    </div>
+                    <div class="col-span-4 sm:col-span-2">
+                        <label class="block text-[11px] text-slate-500 mb-1">R$/kg</label>
+                        <input type="number" min="0" step="0.01" value="${num(s.pricePerKg)}" oninput="updateAmsSlotField(${i}, 'pricePerKg', this.value)" class="w-full bg-ri-surface border border-ri-border rounded-lg px-2 py-2 text-xs font-mono text-white focus:outline-none focus:border-ri-blue">
+                    </div>` : `
+                    <div class="col-span-8 sm:col-span-5 text-[11px] text-slate-500 pb-2 font-mono">
+                        ${fmtBRL(num(s.pricePerKg))}/kg • ${esc(s.material)}
+                    </div>`}
+                    <div class="col-span-9 sm:col-span-1 ${isCustom ? '' : 'sm:col-span-1'}">
+                        <label class="block text-[11px] text-slate-500 mb-1">Gramas</label>
+                        <input type="number" min="0" step="1" value="${num(s.grams)}" oninput="updateAmsSlotField(${i}, 'grams', this.value)" class="w-full bg-ri-surface border border-ri-border rounded-lg px-2 py-2 text-xs font-mono text-white focus:outline-none focus:border-ri-blue">
+                    </div>
+                    <div class="col-span-3 sm:col-span-1 flex justify-end">
+                        <button type="button" onclick="removeAmsSlot(${i})" title="Remover slot" class="w-9 h-[34px] rounded-lg bg-ri-surface hover:bg-rose-950/70 border border-ri-border hover:border-rose-700/60 text-slate-400 hover:text-rose-300 transition">
+                            <i class="fa-solid fa-trash-can text-xs"></i>
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function updateEditingBadge() {
+            const badge = document.getElementById('editing-project-badge');
+            if (!badge) return;
+            const q = editingQuoteId ? getQuote(editingQuoteId) : null;
+            if (!q) editingQuoteId = null;
+            badge.classList.toggle('hidden', !q);
+            if (q) badge.textContent = `Editando Projeto #${pad(q.number)}`;
+        }
+
+        function defaultCalcData() {
+            const p = state.printers[0];
+            const f = state.filaments[0];
+            return {
+                projectName: '', clientName: '', clientContact: '', quantity: 1, status: 'Pendente',
+                filamentId: f ? f.id : 'custom',
+                filPrice: f ? num(f.pricePerKg).toFixed(2) : '110.00',
+                weight: 85, amsNotes: '',
+                printerId: p ? p.id : 'custom',
+                hours: 4, minutes: 30,
+                watts: p ? num(p.watts) : 150,
+                kwhPrice: num(state.settings.kwhPrice) || 0.95,
+                printerCost: p ? num(p.cost) : 3800,
+                lifespan: p ? num(p.lifespan) : 3500,
+                maint: p ? num(p.maint).toFixed(2) : '0.80',
+                laborMin: 15,
+                laborRate: num(state.settings.laborRate) || 30,
+                extras: '2.50', failureRate: 10, markup: 150, notes: '', overridePrice: null,
+                mode: 'single', amsSlots: []
+            };
+        }
+
+        function resetCalculatorForm(silent) {
+            editingQuoteId = null;
+            writeCalcForm(defaultCalcData());
+            if (silent !== true) {
+                state.draft = null;
+                saveState();
+                showToast('Calculadora limpa para um novo orçamento.', 'info');
+            }
+        }
+
+        // ---------- Salvar projeto ----------
+        function saveCurrentCalculationToProjects() {
+            const input = readCalcForm();
+            if (!input.projectName.trim()) {
+                showToast('Informe o nome do projeto / peça.', 'warning');
+                document.getElementById('calc-project-name').focus();
+                return;
+            }
+            if (!input.clientName.trim()) {
+                showToast('Informe o nome do cliente.', 'warning');
+                document.getElementById('calc-client-name').focus();
+                return;
+            }
+            if (input.mode === 'ams' && input.amsSlots.length === 0) {
+                showToast('Adicione pelo menos um slot de cor no modo multicor.', 'warning');
+                return;
+            }
+
+            const now = Date.now();
+            const existing = editingQuoteId ? getQuote(editingQuoteId) : null;
+            if (existing && input.mode === 'single' && existing.calc.materials[0]) {
+                input._snapshotMaterial = existing.calc.materials[0];
+            }
+            const calc = computeQuote(input);
+            delete input._snapshotMaterial;
+            let q;
+            let msg;
+
+            if (existing) {
+                q = existing;
+                if (q.stockDeducted) reverseStockForQuote(q);
+                q.input = input;
+                q.calc = calc;
+                q.status = input.status;
+                q.updatedAt = now;
+                q.completedAt = q.status === 'Concluído' ? (q.completedAt || now) : null;
+                msg = `Projeto #${pad(q.number)} atualizado.`;
+            } else {
+                q = {
+                    id: uid('q'),
+                    number: state.nextQuoteNumber++,
+                    createdAt: now,
+                    updatedAt: now,
+                    completedAt: input.status === 'Concluído' ? now : null,
+                    status: input.status,
+                    input,
+                    calc,
+                    stockDeducted: false
+                };
+                state.quotes.unshift(q);
+                msg = `Projeto #${pad(q.number)} salvo com sucesso.`;
+            }
+
+            if (q.status === 'Concluído') {
+                const res = applyStockForQuote(q);
+                if (res.grams > 0) msg += ` Baixa de ${fmtG(res.grams)} no estoque.`;
+                if (res.insufficient) showToast('Atenção: algum carretel não tinha saldo suficiente.', 'warning');
+            }
+
+            editingQuoteId = null;
+            state.draft = null;
+            writeCalcForm(defaultCalcData());
+            saveState();
+            renderAll();
+            switchTab('quotes');
+            showToast(msg, 'success');
+        }
+
+        // ==========================================
+        // 5. ESTOQUE: BAIXA & ESTORNO
+        // ==========================================
+        function applyStockForQuote(q, dateTs) {
+            let grams = 0;
+            let insufficient = false;
+            if (q.stockDeducted) return { grams, insufficient };
+            const qty = q.calc.qty || 1;
+            const desc = `#${pad(q.number)} ${q.input.projectName || 'Projeto'} — ${q.input.clientName || ''}`.trim();
+            q.calc.materials.forEach(m => {
+                const fil = m.filamentId ? getFilament(m.filamentId) : null;
+                if (!fil) return;
+                const used = m.gramsUnit * qty;
+                if (used <= 0) return;
+                const deducted = Math.min(used, Math.max(0, num(fil.remWeight)));
+                if (deducted < used) insufficient = true;
+                fil.remWeight = Math.max(0, num(fil.remWeight) - deducted);
+                grams += used;
+                state.consumption.push({
+                    id: uid('c'),
+                    date: dateTs || q.completedAt || Date.now(),
+                    quoteId: q.id,
+                    description: desc,
+                    filamentId: fil.id,
+                    filamentLabel: m.label,
+                    colorHex: safeHex(m.colorHex),
+                    material: m.material,
+                    origin: 'Orçamento Concluído',
+                    reason: 'Projeto concluído',
+                    grams: used,
+                    deducted,
+                    cost: used / 1000 * m.pricePerKg
+                });
+            });
+            q.stockDeducted = true;
+            return { grams, insufficient };
+        }
+
+        function reverseStockForQuote(q) {
+            let grams = 0;
+            state.consumption = state.consumption.filter(r => {
+                if (r.quoteId !== q.id || r.origin !== 'Orçamento Concluído') return true;
+                const fil = getFilament(r.filamentId);
+                if (fil) fil.remWeight = num(fil.remWeight) + num(r.deducted ?? r.grams);
+                grams += num(r.grams);
+                return false;
+            });
+            q.stockDeducted = false;
+            return grams;
+        }
+
+        function registerManualConsumption() {
+            const filId = document.getElementById('manual-cons-filament').value;
+            const fil = getFilament(filId);
+            const grams = pos(document.getElementById('manual-cons-grams').value);
+            const reason = document.getElementById('manual-cons-reason').value;
+            const note = document.getElementById('manual-cons-note').value.trim();
+            if (!fil) { showToast('Selecione um carretel cadastrado.', 'warning'); return; }
+            if (grams <= 0) { showToast('Informe a quantidade gasta em gramas.', 'warning'); return; }
+
+            const deducted = Math.min(grams, Math.max(0, num(fil.remWeight)));
+            fil.remWeight = Math.max(0, num(fil.remWeight) - deducted);
+            state.consumption.push({
+                id: uid('c'),
+                date: Date.now(),
+                quoteId: null,
+                description: note || reason,
+                filamentId: fil.id,
+                filamentLabel: filLabel(fil),
+                colorHex: safeHex(fil.colorHex),
+                material: fil.material,
+                origin: 'Baixa Manual',
+                reason,
+                grams,
+                deducted,
+                cost: grams / 1000 * num(fil.pricePerKg)
+            });
+            document.getElementById('manual-cons-grams').value = '';
+            document.getElementById('manual-cons-note').value = '';
+            saveState();
+            renderAll();
+            if (deducted < grams) showToast(`Saldo insuficiente: apenas ${fmtG(deducted)} foram descontados de ${fil.colorName}.`, 'warning');
+            else showToast(`${fmtG(grams)} descontados de ${fil.brand} ${fil.colorName}.`, 'success');
+        }
+
+        function reverseConsumption(id) {
+            const rec = state.consumption.find(r => r.id === id);
+            if (!rec) return;
+            if (!confirm(`Estornar ${fmtG(rec.grams)} de "${rec.filamentLabel}"? O peso volta para o estoque do carretel.`)) return;
+            const fil = getFilament(rec.filamentId);
+            if (fil) fil.remWeight = num(fil.remWeight) + num(rec.deducted ?? rec.grams);
+            state.consumption = state.consumption.filter(r => r.id !== id);
+            if (rec.quoteId) {
+                const q = getQuote(rec.quoteId);
+                if (q && !state.consumption.some(r => r.quoteId === q.id)) q.stockDeducted = false;
+            }
+            saveState();
+            renderAll();
+            showToast(fil ? 'Baixa estornada para o estoque.' : 'Registro removido (carretel não existe mais).', 'success');
+        }
+
+        // ==========================================
+        // 6. PROJETOS & RESUMOS
+        // ==========================================
+        function changeQuoteStatus(id, newStatus) {
+            const q = getQuote(id);
+            if (!q || !STATUS_LIST.includes(newStatus) || q.status === newStatus) return;
+            const now = Date.now();
+            q.status = newStatus;
+            q.input.status = newStatus;
+            q.updatedAt = now;
+            if (newStatus === 'Concluído') {
+                q.completedAt = now;
+                const res = applyStockForQuote(q);
+                showToast(res.grams > 0
+                    ? `Projeto #${pad(q.number)} concluído. Baixa de ${fmtG(res.grams)} no estoque.`
+                    : `Projeto #${pad(q.number)} concluído.`, 'success');
+                if (res.insufficient) showToast('Atenção: algum carretel não tinha saldo suficiente.', 'warning');
+            } else {
+                q.completedAt = null;
+                if (q.stockDeducted) {
+                    const grams = reverseStockForQuote(q);
+                    showToast(`Status alterado. ${fmtG(grams)} estornados ao estoque.`, 'info');
+                } else {
+                    showToast(`Status do projeto #${pad(q.number)}: ${STATUS_STYLES[newStatus].label}.`, 'info');
+                }
+            }
+            saveState();
+            renderAll();
+        }
+
+        function editQuote(id) {
+            const q = getQuote(id);
+            if (!q) return;
+            editingQuoteId = id;
+            writeCalcForm({ ...defaultCalcData(), ...q.input, status: q.status });
+            state.draft = { ...readCalcForm(), editingQuoteId };
+            saveState();
+            switchTab('calculator');
+            showToast(`Editando projeto #${pad(q.number)}. Salve para aplicar as alterações.`, 'info');
+        }
+
+        function duplicateQuote(id) {
+            const q = getQuote(id);
+            if (!q) return;
+            const now = Date.now();
+            const input = JSON.parse(JSON.stringify(q.input));
+            input.projectName = `${input.projectName} (cópia)`;
+            input.status = 'Pendente';
+            const copy = {
+                id: uid('q'),
+                number: state.nextQuoteNumber++,
+                createdAt: now, updatedAt: now, completedAt: null,
+                status: 'Pendente',
+                input,
+                calc: JSON.parse(JSON.stringify(q.calc)),
+                stockDeducted: false
+            };
+            state.quotes.unshift(copy);
+            saveState();
+            renderAll();
+            showToast(`Projeto duplicado como #${pad(copy.number)}.`, 'success');
+        }
+
+        function deleteQuote(id) {
+            const q = getQuote(id);
+            if (!q) return;
+            const extra = q.stockDeducted ? '\nO filamento descontado será estornado ao estoque.' : '';
+            if (!confirm(`Excluir o projeto #${pad(q.number)} "${q.input.projectName}"?${extra}`)) return;
+            if (q.stockDeducted) reverseStockForQuote(q);
+            state.quotes = state.quotes.filter(x => x.id !== id);
+            if (editingQuoteId === id) {
+                editingQuoteId = null;
+                updateEditingBadge();
+            }
+            saveState();
+            renderAll();
+            showToast('Projeto excluído.', 'success');
+        }
+
+        function printQuote(id) {
+            const q = getQuote(id);
+            if (!q) return;
+            fillPdf(q.number, q.createdAt, q.input, q.calc);
+            openModal('modal-print-quote');
+        }
+
+        function previewCurrentQuotePDF() {
+            const input = readCalcForm();
+            const existing = editingQuoteId ? getQuote(editingQuoteId) : null;
+            const calc = computeQuote(input);
+            if (!input.projectName.trim() || !input.clientName.trim()) {
+                showToast('Dica: preencha o nome do projeto e do cliente para uma proposta completa.', 'info');
+            }
+            fillPdf(existing ? existing.number : state.nextQuoteNumber, existing ? existing.createdAt : Date.now(), input, calc);
+            openModal('modal-print-quote');
+        }
+
+        function fillPdf(number, dateTs, input, c) {
+            const st = state.settings;
+            const nameEl = document.getElementById('pdf-studio-name');
+            const studioName = (st.studioName || 'RI 3D').trim();
+            if (/^ri\s*3d$/i.test(studioName)) nameEl.innerHTML = 'RI <span class="text-[#0077ff]">3D</span>';
+            else nameEl.textContent = studioName;
+            setText('pdf-studio-slogan', st.slogan || '');
+            const contact = [st.phone ? `WhatsApp: ${st.phone}` : ''].filter(Boolean).join(' • ');
+            setText('pdf-studio-contact', contact);
+            setText('pdf-quote-id', pad(number));
+            setText('pdf-date', `Emitido em ${fmtDate(dateTs)}`);
+            setText('pdf-client-name', input.clientName || 'Cliente');
+            setText('pdf-client-contact', input.clientContact || '');
+            setText('pdf-project-name', input.projectName || 'Peça Customizada');
+            setText('pdf-item-title', `Impressão 3D — ${input.projectName || 'Peça Customizada'}`);
+
+            const matDesc = c.mode === 'ams'
+                ? `Multicor AMS (${c.materials.length} ${c.materials.length === 1 ? 'cor' : 'cores'})`
+                : `Material: ${c.materials[0] ? c.materials[0].material : '—'}`;
+            let specs = `${matDesc} | Peso est.: ${Math.round(c.unitWeight)}g/un | Tempo est.: ${fmtDuration(c.hoursUnit)}/un`;
+            if (c.mode === 'ams' && input.amsNotes) specs += ` | ${input.amsNotes}`;
+            setText('pdf-item-specs', specs);
+            setText('pdf-qty', String(c.qty));
+            setText('pdf-unit-price', fmtBRL(c.finalUnit));
+            setText('pdf-total-price', fmtBRL(c.finalTotal));
+            setText('pdf-grand-total', fmtBRL(c.finalTotal));
+
+            document.getElementById('pdf-materials-list').innerHTML = c.materials.length
+                ? c.materials.map(m => `
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="flex items-center gap-2">
+                            <span class="inline-block w-3 h-3 rounded-full border border-slate-300" style="background:${safeHex(m.colorHex)}"></span>
+                            ${esc(m.label || 'Filamento')} <span class="text-slate-400">(${esc(m.material)})</span>
+                        </span>
+                        <span class="font-mono text-slate-500">${fmtG(m.gramsUnit * c.qty)}</span>
+                    </div>`).join('')
+                : '<p class="text-slate-400">—</p>';
+
+            const notes = (input.notes || '').trim();
+            setText('pdf-notes', notes || 'Validade do orçamento: 7 dias.');
+            const pixBox = document.getElementById('pdf-pix-box');
+            const payInfo = [st.pix ? `PIX: ${st.pix}` : '', st.phone ? `WhatsApp: ${st.phone}` : ''].filter(Boolean).join(' • ');
+            pixBox.classList.toggle('hidden', !payInfo);
+            setText('pdf-pix-info', payInfo);
+        }
+
+        function quoteDisplayTs(q) { return q.status === 'Concluído' ? (q.completedAt || q.createdAt) : q.createdAt; }
+
+        function renderQuoteMonthFilter() {
+            const sel = document.getElementById('quotes-filter-month');
+            if (!sel) return;
+            const current = sel.value || 'ALL';
+            const keys = Array.from(new Set(state.quotes.map(q => monthKey(q.createdAt)))).sort().reverse();
+            sel.innerHTML = '<option value="ALL">Todos os Meses</option>' + keys.map(k => {
+                const [y, m] = k.split('-');
+                return `<option value="${k}">${MONTH_NAMES_PT[Number(m) - 1]} / ${y}</option>`;
+            }).join('');
+            sel.value = keys.includes(current) ? current : 'ALL';
+        }
+
+        function renderQuotes() {
+            renderQuoteMonthFilter();
+            const search = (document.getElementById('quotes-search').value || '').trim().toLowerCase();
+            const status = document.getElementById('quotes-filter-status').value;
+            const month = document.getElementById('quotes-filter-month').value;
+
+            const sumBy = st => state.quotes.filter(q => q.status === st).reduce((a, q) => a + q.calc.finalTotal, 0);
+            const done = state.quotes.filter(q => q.status === 'Concluído');
+            setText('stat-total-projects', String(state.quotes.length));
+            setText('stat-pending-val', fmtBRL(sumBy('Pendente')));
+            setText('stat-production-val', fmtBRL(sumBy('Em Produção')));
+            setText('stat-revenue', fmtBRL(done.reduce((a, q) => a + q.calc.finalTotal, 0)));
+            setText('stat-profit', fmtBRL(done.reduce((a, q) => a + q.calc.profit, 0)));
+
+            const list = state.quotes
+                .filter(q => status === 'ALL' || q.status === status)
+                .filter(q => month === 'ALL' || monthKey(q.createdAt) === month)
+                .filter(q => {
+                    if (!search) return true;
+                    const hay = `${q.input.projectName} ${q.input.clientName} ${q.input.clientContact} #${pad(q.number)} ${q.number} ${q.id}`.toLowerCase();
+                    return hay.includes(search);
+                })
+                .sort((a, b) => b.createdAt - a.createdAt);
+
+            const container = document.getElementById('quotes-list');
+            if (!list.length) {
+                container.innerHTML = `
+                    <div class="md:col-span-2 lg:col-span-3 bg-ri-surface border border-dashed border-ri-border rounded-2xl p-10 text-center space-y-3">
+                        <i class="fa-solid fa-folder-open text-3xl text-slate-600"></i>
+                        <p class="text-sm text-slate-400">${state.quotes.length ? 'Nenhum projeto encontrado com esses filtros.' : 'Nenhum projeto salvo ainda.'}</p>
+                        <button onclick="switchTab('calculator')" class="bg-ri-blue hover:bg-ri-electric text-white font-semibold py-2 px-4 rounded-xl text-xs inline-flex items-center gap-2 transition">
+                            <i class="fa-solid fa-plus"></i> Criar Orçamento
+                        </button>
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = list.map(q => {
+                const c = q.calc;
+                const s = STATUS_STYLES[q.status] || STATUS_STYLES['Pendente'];
+                const swatches = c.materials.slice(0, 8).map(m =>
+                    `<span title="${esc(m.label)}" class="w-3.5 h-3.5 rounded-full border border-white/20" style="background:${safeHex(m.colorHex)}"></span>`).join('');
+                return `
+                <div class="bg-ri-surface border border-ri-border hover:border-ri-blue/40 rounded-2xl p-5 shadow-xl flex flex-col gap-4 transition">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <span class="text-[11px] font-mono text-slate-500">#${pad(q.number)} • ${fmtDate(q.createdAt)}${q.completedAt ? ` • concl. ${fmtDate(q.completedAt)}` : ''}</span>
+                            <h3 class="text-sm font-bold text-white truncate mt-0.5" title="${esc(q.input.projectName)}">${esc(q.input.projectName)}</h3>
+                            <p class="text-xs text-slate-400 truncate"><i class="fa-regular fa-user mr-1"></i>${esc(q.input.clientName)}${q.input.clientContact ? ` • ${esc(q.input.clientContact)}` : ''}</p>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg border text-[10px] font-semibold whitespace-nowrap ${s.cls}"><i class="fa-solid ${s.icon} mr-1"></i>${s.label}</span>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[11px] text-slate-400">
+                        <span class="flex items-center gap-1">${swatches}</span>
+                        <span class="font-mono">${c.qty} un • ${fmtG(c.totalWeight)} • ${fmtDuration(c.hoursUnit * c.qty)}</span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <div class="bg-ri-dark border border-ri-border rounded-xl p-2">
+                            <span class="text-[10px] text-slate-500 block">Preço</span>
+                            <span class="text-xs font-bold font-mono text-white">${fmtBRL(c.finalTotal)}</span>
+                        </div>
+                        <div class="bg-ri-dark border border-ri-border rounded-xl p-2">
+                            <span class="text-[10px] text-slate-500 block">Custo</span>
+                            <span class="text-xs font-mono text-slate-300">${fmtBRL(c.totalCost)}</span>
+                        </div>
+                        <div class="bg-ri-dark border ${c.profit >= 0 ? 'border-emerald-500/30' : 'border-rose-500/30'} rounded-xl p-2">
+                            <span class="text-[10px] text-slate-500 block">Lucro (${c.margin.toFixed(0)}%)</span>
+                            <span class="text-xs font-bold font-mono ${c.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtBRL(c.profit)}</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <label class="text-[11px] text-slate-500 whitespace-nowrap">Status:</label>
+                        <select onchange="changeQuoteStatus('${q.id}', this.value)" class="flex-1 bg-ri-dark border border-ri-border rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-ri-blue">
+                            ${STATUS_LIST.map(st => `<option value="${st}" ${st === q.status ? 'selected' : ''}>${STATUS_STYLES[st].label}</option>`).join('')}
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-4 gap-2 pt-3 border-t border-ri-border mt-auto">
+                        <button onclick="editQuote('${q.id}')" title="Editar na calculadora" class="py-2 rounded-lg bg-ri-card hover:bg-slate-800 border border-ri-border text-slate-300 hover:text-white text-xs transition"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="printQuote('${q.id}')" title="Proposta PDF" class="py-2 rounded-lg bg-ri-blue/15 hover:bg-ri-blue border border-ri-blue/40 text-ri-glow hover:text-white text-xs transition"><i class="fa-solid fa-file-pdf"></i></button>
+                        <button onclick="duplicateQuote('${q.id}')" title="Duplicar" class="py-2 rounded-lg bg-ri-card hover:bg-slate-800 border border-ri-border text-slate-300 hover:text-white text-xs transition"><i class="fa-regular fa-copy"></i></button>
+                        <button onclick="deleteQuote('${q.id}')" title="Excluir" class="py-2 rounded-lg bg-ri-card hover:bg-rose-950/70 border border-ri-border hover:border-rose-700/60 text-slate-400 hover:text-rose-300 text-xs transition"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // ==========================================
+        // 7. PAINEL & LUCROS (DASHBOARD)
+        // ==========================================
+        let dashMonthlyChart = null;
+        let dashBreakdownChart = null;
+        let dashFiltersInitialized = false;
+
+        function populateDashFilters() {
+            const mSel = document.getElementById('dash-month-filter');
+            const ySel = document.getElementById('dash-year-filter');
+            const now = new Date();
+            const prevM = mSel.value;
+            const prevY = ySel.value;
+
+            mSel.innerHTML = '<option value="ALL">Ano Inteiro</option>' +
+                MONTH_NAMES_PT.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
+
+            const years = new Set([now.getFullYear()]);
+            state.quotes.forEach(q => {
+                years.add(new Date(q.createdAt).getFullYear());
+                if (q.completedAt) years.add(new Date(q.completedAt).getFullYear());
+            });
+            const sorted = Array.from(years).sort((a, b) => b - a);
+            ySel.innerHTML = sorted.map(y => `<option value="${y}">${y}</option>`).join('');
+
+            if (!dashFiltersInitialized) {
+                mSel.value = String(now.getMonth() + 1);
+                ySel.value = String(now.getFullYear());
+                dashFiltersInitialized = true;
+            } else {
+                mSel.value = prevM || 'ALL';
+                ySel.value = sorted.map(String).includes(prevY) ? prevY : String(now.getFullYear());
+            }
+        }
+
+        function renderDashboard() {
+            populateDashFilters();
+            const mVal = document.getElementById('dash-month-filter').value;
+            const year = Number(document.getElementById('dash-year-filter').value);
+            const month = mVal === 'ALL' ? null : Number(mVal);
+            const inPeriod = ts => {
+                if (!ts) return false;
+                const d = new Date(ts);
+                return d.getFullYear() === year && (month === null || d.getMonth() + 1 === month);
+            };
+
+            const completed = state.quotes.filter(q => q.status === 'Concluído' && inPeriod(q.completedAt || q.createdAt));
+            const created = state.quotes.filter(q => inPeriod(q.createdAt));
+            const revenue = completed.reduce((a, q) => a + q.calc.finalTotal, 0);
+            const costs = completed.reduce((a, q) => a + q.calc.totalCost, 0);
+            const profit = revenue - costs;
+            const weight = completed.reduce((a, q) => a + q.calc.totalWeight, 0);
+            const open = created.filter(q => q.status === 'Pendente' || q.status === 'Em Produção').reduce((a, q) => a + q.calc.finalTotal, 0);
+
+            setText('dash-kpi-revenue', fmtBRL(revenue));
+            setText('dash-kpi-revenue-sub', `${completed.length} ${completed.length === 1 ? 'projeto concluído' : 'projetos concluídos'}`);
+            setText('dash-kpi-costs', fmtBRL(costs));
+            const profitEl = document.getElementById('dash-kpi-profit');
+            profitEl.textContent = fmtBRL(profit);
+            profitEl.classList.toggle('text-emerald-400', profit >= 0);
+            profitEl.classList.toggle('text-rose-400', profit < 0);
+            setText('dash-kpi-margin', `Margem média: ${(revenue > 0 ? profit / revenue * 100 : 0).toFixed(1)}%`);
+            setText('dash-kpi-projects', String(created.length));
+            setText('dash-kpi-projects-sub', `${fmtBRL(open)} em aberto/prod.`);
+            setText('dash-kpi-weight', fmtG(weight));
+            setText('dash-kpi-weight-kg', `${fmtKg(weight)} no período`);
+            setText('dash-chart-year-label', String(year));
+
+            const material = completed.reduce((a, q) => a + q.calc.totals.material, 0);
+            const ops = Math.max(0, costs - material);
+            setText('dash-bd-material', fmtBRL(material));
+            setText('dash-bd-ops', fmtBRL(ops));
+            setText('dash-bd-profit', fmtBRL(profit));
+
+            renderDashCharts(year, material, ops, profit);
+            renderTopMaterials(completed);
+            renderLowStockList();
+            renderRecentProjects(created);
+        }
+
+        function renderDashCharts(year, material, ops, profit) {
+            if (!chartsAvailable()) return;
+            const revenueByMonth = Array(12).fill(0);
+            const profitByMonth = Array(12).fill(0);
+            state.quotes.filter(q => q.status === 'Concluído').forEach(q => {
+                const d = new Date(q.completedAt || q.createdAt);
+                if (d.getFullYear() !== year) return;
+                revenueByMonth[d.getMonth()] += q.calc.finalTotal;
+                profitByMonth[d.getMonth()] += q.calc.profit;
+            });
+
+            const tick = { color: '#94a3b8', font: { size: 10 } };
+            const grid = { color: 'rgba(37,45,58,0.6)' };
+            if (dashMonthlyChart) dashMonthlyChart.destroy();
+            dashMonthlyChart = new Chart(document.getElementById('dashMonthlyChart'), {
+                type: 'bar',
+                data: {
+                    labels: MONTH_SHORT_PT,
+                    datasets: [
+                        { label: 'Receita Bruta', data: revenueByMonth.map(v => +v.toFixed(2)), backgroundColor: '#0077ff', borderRadius: 6, maxBarThickness: 26 },
+                        { label: 'Lucro Líquido', data: profitByMonth.map(v => +v.toFixed(2)), backgroundColor: '#10b981', borderRadius: 6, maxBarThickness: 26 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtBRL(ctx.parsed.y)}` } }
+                    },
+                    scales: {
+                        x: { ticks: tick, grid: { display: false } },
+                        y: { ticks: { ...tick, callback: v => `R$ ${Number(v).toLocaleString('pt-BR')}` }, grid, beginAtZero: true }
+                    }
+                }
+            });
+
+            const values = [material, ops, Math.max(0, profit)].map(v => +v.toFixed(2));
+            const hasData = values.some(v => v > 0);
+            if (dashBreakdownChart) dashBreakdownChart.destroy();
+            dashBreakdownChart = new Chart(document.getElementById('dashBreakdownChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: hasData ? ['Material', 'Operação', 'Lucro Líquido'] : ['Sem dados'],
+                    datasets: [{
+                        data: hasData ? values : [1],
+                        backgroundColor: hasData ? ['#0077ff', '#38bdf8', '#10b981'] : ['#252d3a'],
+                        borderColor: '#13171e',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '66%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: ctx => hasDataLabel(ctx) } }
+                    }
+                }
+            });
+        }
+
+        function renderTopMaterials(completed) {
+            const map = new Map();
+            completed.forEach(q => {
+                const c = q.calc;
+                const totalG = c.unitWeight || 0;
+                c.materials.forEach(m => {
+                    const key = m.filamentId || `${m.label}|${m.colorHex}`;
+                    const share = totalG > 0 ? m.gramsUnit / totalG : 1 / Math.max(1, c.materials.length);
+                    const cur = map.get(key) || { label: m.label, material: m.material, colorHex: m.colorHex, profit: 0, grams: 0, revenue: 0 };
+                    cur.profit += c.profit * share;
+                    cur.revenue += c.finalTotal * share;
+                    cur.grams += m.gramsUnit * c.qty;
+                    map.set(key, cur);
+                });
+            });
+            const ranking = Array.from(map.values()).sort((a, b) => b.profit - a.profit).slice(0, 5);
+            const el = document.getElementById('dash-top-materials-list');
+            if (!ranking.length) {
+                el.innerHTML = '<p class="text-slate-500 py-3 text-center">Nenhum projeto concluído no período.</p>';
+                return;
+            }
+            const max = Math.max(...ranking.map(r => Math.abs(r.profit)), 1);
+            el.innerHTML = ranking.map((r, i) => `
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="flex items-center gap-2 min-w-0">
+                            <span class="w-5 text-center font-mono text-[11px] ${i === 0 ? 'text-amber-400' : 'text-slate-500'}">${i + 1}º</span>
+                            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 border border-white/20" style="background:${safeHex(r.colorHex)}"></span>
+                            <span class="truncate text-slate-200">${esc(r.label)}</span>
+                        </span>
+                        <span class="font-mono font-semibold ${r.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'} whitespace-nowrap">${fmtBRL(r.profit)}</span>
+                    </div>
+                    <div class="h-1.5 bg-ri-dark rounded-full overflow-hidden ml-7">
+                        <div class="h-full rounded-full bg-gradient-to-r from-ri-blue to-emerald-400" style="width:${Math.max(4, Math.abs(r.profit) / max * 100)}%"></div>
+                    </div>
+                    <p class="ml-7 text-[10px] text-slate-500 font-mono">${fmtG(r.grams)} usados • ${fmtBRL(r.revenue)} faturados</p>
+                </div>`).join('');
+        }
+
+        function renderLowStockList() {
+            const el = document.getElementById('dash-low-stock-list');
+            const low = state.filaments.filter(f => num(f.remWeight) < LOW_STOCK_THRESHOLD).sort((a, b) => num(a.remWeight) - num(b.remWeight));
+            if (!state.filaments.length) {
+                el.innerHTML = '<p class="text-slate-500 py-3 text-center">Nenhum carretel cadastrado.</p>';
+                return;
+            }
+            if (!low.length) {
+                el.innerHTML = '<p class="text-emerald-400/90 py-3 text-center"><i class="fa-solid fa-circle-check mr-1"></i> Estoque saudável em todos os carretéis.</p>';
+                return;
+            }
+            el.innerHTML = low.map(f => `
+                <div class="flex items-center justify-between gap-2 bg-ri-dark border border-rose-500/25 rounded-xl px-3 py-2">
+                    <span class="flex items-center gap-2 min-w-0">
+                        <span class="w-3 h-3 rounded-full flex-shrink-0 border border-white/20" style="background:${safeHex(f.colorHex)}"></span>
+                        <span class="truncate text-slate-200">${esc(filLabel(f))}</span>
+                    </span>
+                    <span class="font-mono font-semibold ${num(f.remWeight) <= 0 ? 'text-rose-500' : 'text-rose-300'} whitespace-nowrap">${fmtG(num(f.remWeight))}</span>
+                </div>`).join('');
+        }
+
+        function renderRecentProjects(created) {
+            const el = document.getElementById('dash-recent-projects-list');
+            const list = (created.length ? created : state.quotes).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
+            if (!list.length) {
+                el.innerHTML = '<p class="text-slate-500 py-3 text-center">Nenhum projeto salvo ainda.</p>';
+                return;
+            }
+            el.innerHTML = (created.length ? '' : '<p class="text-[10px] text-slate-500">Sem projetos no período — mostrando os mais recentes.</p>') +
+                list.map(q => {
+                    const s = STATUS_STYLES[q.status] || STATUS_STYLES['Pendente'];
+                    return `
+                    <button onclick="editQuote('${q.id}')" class="w-full text-left flex items-center justify-between gap-2 bg-ri-dark hover:bg-ri-card border border-ri-border rounded-xl px-3 py-2 transition">
+                        <span class="min-w-0">
+                            <span class="block truncate text-slate-200 font-medium">#${pad(q.number)} ${esc(q.input.projectName)}</span>
+                            <span class="block truncate text-[10px] text-slate-500">${esc(q.input.clientName)} • ${fmtDate(q.createdAt)}</span>
+                        </span>
+                        <span class="text-right flex-shrink-0">
+                            <span class="block font-mono text-white">${fmtBRL(q.calc.finalTotal)}</span>
+                            <span class="inline-block mt-0.5 px-1.5 rounded border text-[9px] ${s.cls}">${s.label}</span>
+                        </span>
+                    </button>`;
+                }).join('');
+        }
+
+        // ==========================================
+        // 8. FILAMENTOS & CONSUMO
+        // ==========================================
+        let consumptionChart = null;
+
+        function renderFilamentSelects() {
+            const calcSel = document.getElementById('calc-filament-select');
+            if (calcSel) {
+                const cur = calcSel.value;
+                calcSel.innerHTML = filamentOptionsHTML(null);
+                setSelectValue(calcSel, cur, 'custom');
+            }
+            const manSel = document.getElementById('manual-cons-filament');
+            if (manSel) {
+                const cur = manSel.value;
+                manSel.innerHTML = state.filaments.length
+                    ? filamentOptionsHTML(null, false)
+                    : '<option value="">Cadastre um carretel primeiro</option>';
+                setSelectValue(manSel, cur, state.filaments[0] ? state.filaments[0].id : '');
+            }
+        }
+
+        function renderPrinterSelect() {
+            const sel = document.getElementById('calc-printer-select');
+            if (!sel) return;
+            const cur = sel.value;
+            sel.innerHTML = '<option value="custom">-- Manual / Personalizado --</option>' +
+                state.printers.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${num(p.watts)}W)</option>`).join('');
+            setSelectValue(sel, cur, 'custom');
+        }
+
+        function renderFilaments() {
+            const grid = document.getElementById('filaments-grid');
+            const totalG = state.filaments.reduce((a, f) => a + num(f.remWeight), 0);
+            const totalVal = state.filaments.reduce((a, f) => a + num(f.remWeight) / 1000 * num(f.pricePerKg), 0);
+            setText('fil-stock-total-g', fmtG(totalG));
+            setText('fil-stock-total-val', `${fmtBRL(totalVal)} em material`);
+
+            const low = state.filaments.filter(f => num(f.remWeight) < LOW_STOCK_THRESHOLD);
+            setText('cons-low-stock-count', `${low.length} ${low.length === 1 ? 'carretel' : 'carretéis'}`);
+            setText('cons-low-stock-names', low.length ? low.map(f => f.colorName).join(', ') : 'Estoque saudável');
+
+            if (!state.filaments.length) {
+                grid.innerHTML = `
+                    <div class="sm:col-span-2 lg:col-span-3 bg-ri-surface border border-dashed border-ri-border rounded-2xl p-10 text-center space-y-3">
+                        <i class="fa-solid fa-compact-disc text-3xl text-slate-600"></i>
+                        <p class="text-sm text-slate-400">Nenhum carretel cadastrado.</p>
+                        <button onclick="openFilamentModal()" class="bg-ri-blue hover:bg-ri-electric text-white font-semibold py-2 px-4 rounded-xl text-xs inline-flex items-center gap-2 transition">
+                            <i class="fa-solid fa-plus"></i> Adicionar Carretel
+                        </button>
+                    </div>`;
+                return;
+            }
+
+            grid.innerHTML = state.filaments.map(f => {
+                const total = Math.max(1, num(f.totalWeight));
+                const rem = num(f.remWeight);
+                const pct = Math.max(0, Math.min(100, rem / total * 100));
+                const isLow = rem < LOW_STOCK_THRESHOLD;
+                const hex = safeHex(f.colorHex);
+                return `
+                <div class="bg-ri-surface border ${isLow ? 'border-rose-500/40' : 'border-ri-border'} rounded-2xl p-5 shadow-xl space-y-4">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 border-4 border-ri-dark shadow-lg" style="background:${hex}">
+                                <span class="w-3 h-3 rounded-full bg-ri-dark/80"></span>
+                            </div>
+                            <div class="min-w-0">
+                                <h4 class="text-sm font-bold text-white truncate">${esc(f.colorName)}</h4>
+                                <p class="text-xs text-slate-400 truncate">${esc(f.brand)} • <span class="font-semibold text-ri-glow">${esc(f.material)}</span></p>
+                            </div>
+                        </div>
+                        <div class="flex gap-1.5 flex-shrink-0">
+                            <button onclick="openFilamentModal('${f.id}')" title="Editar" class="w-8 h-8 rounded-lg bg-ri-card hover:bg-slate-800 border border-ri-border text-slate-300 hover:text-white text-xs transition"><i class="fa-solid fa-pen"></i></button>
+                            <button onclick="deleteFilament('${f.id}')" title="Excluir" class="w-8 h-8 rounded-lg bg-ri-card hover:bg-rose-950/70 border border-ri-border text-slate-400 hover:text-rose-300 text-xs transition"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="font-mono font-bold ${isLow ? 'text-rose-300' : 'text-white'}">${fmtG(rem)}</span>
+                            <span class="font-mono text-slate-500">de ${fmtG(total)} (${pct.toFixed(0)}%)</span>
+                        </div>
+                        <div class="h-2.5 bg-ri-dark rounded-full overflow-hidden border border-ri-border">
+                            <div class="h-full rounded-full" style="width:${pct}%; background:${hex}"></div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 text-center text-[11px]">
+                        <div class="bg-ri-dark border border-ri-border rounded-lg p-2">
+                            <span class="block text-slate-500">R$/kg</span>
+                            <span class="font-mono text-slate-200">${fmtBRL(num(f.pricePerKg))}</span>
+                        </div>
+                        <div class="bg-ri-dark border border-ri-border rounded-lg p-2">
+                            <span class="block text-slate-500">Valor</span>
+                            <span class="font-mono text-emerald-400">${fmtBRL(rem / 1000 * num(f.pricePerKg))}</span>
+                        </div>
+                        <div class="bg-ri-dark border border-ri-border rounded-lg p-2">
+                            <span class="block text-slate-500">Restante</span>
+                            <span class="font-mono text-ri-glow">~${filamentLengthM(rem, num(f.density)).toFixed(0)} m</span>
+                        </div>
+                    </div>
+                    ${isLow ? `<p class="text-[11px] text-rose-300 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i> Estoque baixo — considere repor este carretel.</p>` : ''}
+                </div>`;
+            }).join('');
+        }
+
+        function openFilamentModal(id) {
+            const f = id ? getFilament(id) : null;
+            setText('modal-fil-title', f ? 'Editar Filamento' : 'Adicionar Filamento');
+            document.getElementById('fil-id').value = f ? f.id : '';
+            document.getElementById('fil-brand').value = f ? f.brand : '';
+            document.getElementById('fil-material').value = f ? f.material : 'PLA';
+            document.getElementById('fil-color-name').value = f ? f.colorName : '';
+            document.getElementById('fil-color-hex').value = f ? safeHex(f.colorHex) : '#0077ff';
+            document.getElementById('fil-total-weight').value = f ? num(f.totalWeight) : 1000;
+            document.getElementById('fil-rem-weight').value = f ? num(f.remWeight) : 1000;
+            document.getElementById('fil-price').value = f ? num(f.pricePerKg).toFixed(2) : '115.00';
+            document.getElementById('fil-density').value = f ? num(f.density) : MATERIAL_DENSITIES.PLA;
+            openModal('modal-filament');
+            setTimeout(() => document.getElementById('fil-brand').focus(), 50);
+        }
+
+        function autoSetDensity() {
+            const mat = document.getElementById('fil-material').value;
+            if (MATERIAL_DENSITIES[mat]) document.getElementById('fil-density').value = MATERIAL_DENSITIES[mat];
+        }
+
+        function saveFilament() {
+            const id = document.getElementById('fil-id').value;
+            const brand = document.getElementById('fil-brand').value.trim();
+            const colorName = document.getElementById('fil-color-name').value.trim();
+            if (!brand) { showToast('Informe a marca do filamento.', 'warning'); return; }
+            if (!colorName) { showToast('Informe o nome da cor.', 'warning'); return; }
+            const totalWeight = pos(document.getElementById('fil-total-weight').value) || 1000;
+            const data = {
+                brand,
+                material: document.getElementById('fil-material').value,
+                colorName,
+                colorHex: safeHex(document.getElementById('fil-color-hex').value),
+                totalWeight,
+                remWeight: pos(document.getElementById('fil-rem-weight').value),
+                pricePerKg: pos(document.getElementById('fil-price').value),
+                density: pos(document.getElementById('fil-density').value) || 1.24
+            };
+            const existing = id ? getFilament(id) : null;
+            if (existing) Object.assign(existing, data);
+            else state.filaments.push({ id: uid('f'), createdAt: Date.now(), ...data });
+            saveState();
+            closeModal('modal-filament');
+            renderAll();
+            showToast(existing ? 'Filamento atualizado.' : 'Carretel adicionado ao estoque.', 'success');
+        }
+
+        function deleteFilament(id) {
+            const f = getFilament(id);
+            if (!f) return;
+            if (!confirm(`Excluir o carretel "${filLabel(f)}"? O histórico de consumo será mantido.`)) return;
+            state.filaments = state.filaments.filter(x => x.id !== id);
+            saveState();
+            renderAll();
+            showToast('Carretel excluído.', 'success');
+        }
+
+        function renderConsumptionSection() {
+            const records = state.consumption.slice().sort((a, b) => b.date - a.date);
+            const totalG = records.reduce((a, r) => a + num(r.grams), 0);
+            const totalCost = records.reduce((a, r) => a + num(r.cost), 0);
+            setText('cons-total-grams', fmtG(totalG));
+            setText('cons-total-kg', `${fmtKg(totalG)} gastos`);
+            setText('cons-total-cost', fmtBRL(totalCost));
+
+            const byFil = new Map();
+            records.forEach(r => {
+                const key = r.filamentId || r.filamentLabel;
+                const fil = getFilament(r.filamentId);
+                const cur = byFil.get(key) || { label: fil ? `${fil.colorName} (${fil.material})` : r.filamentLabel, colorHex: fil ? fil.colorHex : r.colorHex, grams: 0 };
+                cur.grams += num(r.grams);
+                byFil.set(key, cur);
+            });
+            const groups = Array.from(byFil.values()).sort((a, b) => b.grams - a.grams);
+            setText('cons-top-filament', groups.length ? `Mais usado: ${groups[0].label}` : 'Mais usado: --');
+
+            // Tabela
+            const origin = document.getElementById('cons-filter-origin').value;
+            const filtered = records.filter(r => origin === 'ALL' || r.origin === origin);
+            const tbody = document.getElementById('consumption-history-tbody');
+            tbody.innerHTML = filtered.length ? filtered.map(r => `
+                <tr class="hover:bg-ri-card/60">
+                    <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">${fmtDate(r.date)}</td>
+                    <td class="py-2.5 px-3 max-w-[220px]"><span class="block truncate" title="${esc(r.description)}">${esc(r.description)}</span>${r.origin === 'Baixa Manual' && r.reason && r.reason !== r.description ? `<span class="block text-[10px] text-slate-500">${esc(r.reason)}</span>` : ''}</td>
+                    <td class="py-2.5 px-3">
+                        <span class="flex items-center gap-1.5 max-w-[200px]">
+                            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 border border-white/20" style="background:${safeHex(r.colorHex)}"></span>
+                            <span class="truncate" title="${esc(r.filamentLabel)}">${esc(r.filamentLabel)}</span>
+                        </span>
+                    </td>
+                    <td class="py-2.5 px-3 whitespace-nowrap">
+                        <span class="px-2 py-0.5 rounded border text-[10px] ${r.origin === 'Baixa Manual' ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'}">${r.origin === 'Baixa Manual' ? 'Baixa Manual' : 'Projeto Concluído'}</span>
+                    </td>
+                    <td class="py-2.5 px-3 text-right font-mono whitespace-nowrap">${fmtG(r.grams)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono whitespace-nowrap">${fmtBRL(num(r.cost))}</td>
+                    <td class="py-2.5 px-3 text-center">
+                        <button onclick="reverseConsumption('${r.id}')" title="Estornar ao estoque" class="px-2 py-1 rounded-lg bg-ri-card hover:bg-slate-800 border border-ri-border text-[11px] text-slate-300 hover:text-white transition whitespace-nowrap">
+                            <i class="fa-solid fa-rotate-left text-ri-electric mr-1"></i>Estornar
+                        </button>
+                    </td>
+                </tr>`).join('')
+                : `<tr><td colspan="7" class="py-8 text-center text-slate-500">Nenhuma movimentação registrada${origin !== 'ALL' ? ' para esta origem' : ''}.</td></tr>`;
+
+            // Gráfico
+            if (!chartsAvailable()) return;
+            if (consumptionChart) consumptionChart.destroy();
+            const top = groups.slice(0, 12);
+            consumptionChart = new Chart(document.getElementById('consumptionChart'), {
+                type: 'bar',
+                data: {
+                    labels: top.length ? top.map(g => g.label) : ['Sem consumo'],
+                    datasets: [{
+                        label: 'Consumo (g)',
+                        data: top.length ? top.map(g => Math.round(g.grams)) : [0],
+                        backgroundColor: top.length ? top.map(g => safeHex(g.colorHex)) : ['#252d3a'],
+                        borderColor: '#38bdf8',
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        maxBarThickness: 38
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: ctx => fmtG(ctx.parsed.y) } }
+                    },
+                    scales: {
+                        x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
+                        y: { ticks: { color: '#94a3b8', font: { size: 10 }, callback: v => `${v} g` }, grid: { color: 'rgba(37,45,58,0.6)' }, beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        // ==========================================
+        // 9. CONFIGURAÇÕES (EMPRESA & IMPRESSORAS)
+        // ==========================================
+        function renderSettingsModal() {
+            const s = state.settings;
+            document.getElementById('set-studio-name').value = s.studioName || '';
+            document.getElementById('set-studio-slogan').value = s.slogan || '';
+            document.getElementById('set-studio-phone').value = s.phone || '';
+            document.getElementById('set-studio-pix').value = s.pix || '';
+            document.getElementById('set-default-kwh').value = num(s.kwhPrice);
+            document.getElementById('set-default-labor').value = num(s.laborRate);
+            renderPrintersList();
+        }
+
+        function renderPrintersList() {
+            const el = document.getElementById('printers-list');
+            if (!state.printers.length) {
+                el.innerHTML = '<p class="text-xs text-slate-500 bg-ri-dark border border-dashed border-ri-border rounded-xl p-5 text-center">Nenhuma impressora cadastrada.</p>';
+                return;
+            }
+            el.innerHTML = state.printers.map(p => {
+                const hourly = (num(p.lifespan) > 0 ? num(p.cost) / num(p.lifespan) : 0) + num(p.maint);
+                return `
+                <div class="bg-ri-dark border border-ri-border rounded-xl p-3.5 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <span class="w-9 h-9 rounded-lg bg-ri-blue/15 text-ri-electric flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-print"></i></span>
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold text-white truncate">${esc(p.name)}</p>
+                            <p class="text-[11px] font-mono text-slate-400">${num(p.watts)}W • ${fmtBRL(num(p.cost))} • ${num(p.lifespan)}h • ${fmtBRL(hourly)}/h máq.</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-1.5 flex-shrink-0">
+                        <button onclick="openPrinterModal('${p.id}')" title="Editar" class="w-8 h-8 rounded-lg bg-ri-card hover:bg-slate-800 border border-ri-border text-slate-300 hover:text-white text-xs transition"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="deletePrinter('${p.id}')" title="Excluir" class="w-8 h-8 rounded-lg bg-ri-card hover:bg-rose-950/70 border border-ri-border text-slate-400 hover:text-rose-300 text-xs transition"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function saveGlobalSettings() {
+            state.settings = {
+                ...state.settings,
+                studioName: document.getElementById('set-studio-name').value.trim() || 'RI 3D',
+                slogan: document.getElementById('set-studio-slogan').value.trim(),
+                phone: document.getElementById('set-studio-phone').value.trim(),
+                pix: document.getElementById('set-studio-pix').value.trim(),
+                kwhPrice: pos(document.getElementById('set-default-kwh').value),
+                laborRate: pos(document.getElementById('set-default-labor').value)
+            };
+            saveState();
+            showToast('Dados da empresa salvos.', 'success');
+        }
+
+        function openPrinterModal(id) {
+            const p = id ? getPrinter(id) : null;
+            document.getElementById('prt-id').value = p ? p.id : '';
+            document.getElementById('prt-name').value = p ? p.name : '';
+            document.getElementById('prt-cost').value = p ? num(p.cost) : 3200;
+            document.getElementById('prt-lifespan').value = p ? num(p.lifespan) : 3000;
+            document.getElementById('prt-watts').value = p ? num(p.watts) : 150;
+            document.getElementById('prt-maint').value = p ? num(p.maint).toFixed(2) : '0.80';
+            openModal('modal-printer');
+            setTimeout(() => document.getElementById('prt-name').focus(), 50);
+        }
+
+        function savePrinter() {
+            const id = document.getElementById('prt-id').value;
+            const name = document.getElementById('prt-name').value.trim();
+            if (!name) { showToast('Informe o nome / modelo da impressora.', 'warning'); return; }
+            const data = {
+                name,
+                cost: pos(document.getElementById('prt-cost').value),
+                lifespan: pos(document.getElementById('prt-lifespan').value) || 1,
+                watts: pos(document.getElementById('prt-watts').value),
+                maint: pos(document.getElementById('prt-maint').value)
+            };
+            const existing = id ? getPrinter(id) : null;
+            if (existing) Object.assign(existing, data);
+            else state.printers.push({ id: uid('p'), ...data });
+            saveState();
+            closeModal('modal-printer');
+            renderPrintersList();
+            renderPrinterSelect();
+            showToast(existing ? 'Impressora atualizada.' : 'Impressora cadastrada.', 'success');
+        }
+
+        function deletePrinter(id) {
+            const p = getPrinter(id);
+            if (!p) return;
+            if (!confirm(`Excluir a impressora "${p.name}"?`)) return;
+            state.printers = state.printers.filter(x => x.id !== id);
+            saveState();
+            renderPrintersList();
+            renderPrinterSelect();
+            showToast('Impressora excluída.', 'success');
+        }
+
+        // ==========================================
+        // 10. BACKUP JSON & NUVEM (FIREBASE REST)
+        // ==========================================
+        function exportBackupJSON() {
+            const payload = JSON.stringify({ ...state, exportedAt: new Date().toISOString(), app: 'RI 3D' }, null, 2);
+            const blob = new Blob([payload], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ri3d-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('Backup exportado.', 'success');
+        }
+
+        function importBackupJSON(event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const parsed = JSON.parse(reader.result);
+                    if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.quotes) && !Array.isArray(parsed.filaments))) {
+                        throw new Error('Formato inválido');
+                    }
+                    if (!confirm('Importar este backup? Os dados atuais deste aparelho serão substituídos.')) return;
+                    state = normalizeState(parsed);
+                    editingQuoteId = null;
+                    afterStateReplaced();
+                    saveState();
+                    showToast('Backup importado com sucesso.', 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Arquivo inválido. Selecione um backup JSON da RI 3D.', 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        let cloudTimer = null;
+
+        function getFirebaseUrl() {
+            try { return localStorage.getItem(FIREBASE_URL_KEY) || ''; } catch (e) { return ''; }
+        }
+        function cloudEndpoint(base) {
+            return `${base.replace(/\/+$/, '').replace(/\.json$/, '')}/${FIREBASE_PATH}.json`;
+        }
+
+        function setCloudBadge(status) {
+            const b = document.getElementById('fb-badge');
+            if (!b) return;
+            const map = {
+                connected: ['Conectado', 'bg-emerald-500/15 text-emerald-300'],
+                syncing: ['Sincronizando...', 'bg-amber-500/15 text-amber-300'],
+                error: ['Erro de conexão', 'bg-rose-500/15 text-rose-300'],
+                off: ['Desconectado', 'bg-ri-card text-slate-400']
+            };
+            const [label, cls] = map[status] || map.off;
+            b.textContent = label;
+            b.className = `px-2 py-0.5 rounded text-[11px] ${cls}`;
+        }
+
+        function renderCloudModal() {
+            const url = getFirebaseUrl();
+            document.getElementById('firebase-db-url').value = url;
+            setCloudBadge(url ? 'connected' : 'off');
+        }
+
+        async function cloudFetch(method, body) {
+            const base = getFirebaseUrl();
+            if (!base) throw new Error('Sem URL');
+            const res = await fetch(cloudEndpoint(base), {
+                method,
+                headers: body ? { 'Content-Type': 'application/json' } : undefined,
+                body: body ? JSON.stringify(body) : undefined
+            });
+            if (!res.ok) {
+                const err = new Error(`HTTP ${res.status}`);
+                err.status = res.status;
+                throw err;
+            }
+            return res.json();
+        }
+
+        function scheduleCloudPush() {
+            if (!getFirebaseUrl()) return;
+            clearTimeout(cloudTimer);
+            cloudTimer = setTimeout(pushToCloud, 1500);
+        }
+
+        async function pushToCloud() {
+            if (!getFirebaseUrl()) return;
+            setCloudBadge('syncing');
+            try {
+                await cloudFetch('PUT', state);
+                setCloudBadge('connected');
+            } catch (err) {
+                console.error('Falha ao enviar para a nuvem', err);
+                setCloudBadge('error');
+            }
+        }
+
+        function cloudErrorMessage(err) {
+            if (err && (err.status === 401 || err.status === 403)) {
+                return 'Acesso negado pelo Firebase. Verifique as regras do Realtime Database (leitura/escrita).';
+            }
+            if (err && err.status === 404) return 'Banco não encontrado. Confira a URL do Firebase.';
+            return 'Não foi possível conectar à nuvem. Verifique a URL e sua conexão.';
+        }
+
+        async function connectFirebaseSync() {
+            const input = document.getElementById('firebase-db-url');
+            const url = (input.value || '').trim().replace(/\/+$/, '');
+            if (!/^https:\/\/[^\s/]+\.[^\s/]+/i.test(url)) {
+                showToast('Informe uma URL válida (https://...firebaseio.com ou ...firebasedatabase.app).', 'warning');
+                return;
+            }
+            const previous = getFirebaseUrl();
+            try { localStorage.setItem(FIREBASE_URL_KEY, url); } catch (e) { /* ignore */ }
+            setCloudBadge('syncing');
+            try {
+                const remote = await cloudFetch('GET');
+                const hasRemote = remote && typeof remote === 'object' && (Array.isArray(remote.quotes) || Array.isArray(remote.filaments));
+                if (hasRemote && confirm('Encontramos dados da RI 3D nesta nuvem.\n\nOK = carregar os dados da nuvem neste aparelho (substitui os dados locais)\nCancelar = enviar os dados deste aparelho para a nuvem')) {
+                    state = normalizeState(remote);
+                    editingQuoteId = null;
+                    afterStateReplaced();
+                    saveState({ skipCloud: true, keepTimestamp: true });
+                    showToast('Dados carregados da nuvem.', 'success');
+                } else {
+                    await cloudFetch('PUT', state);
+                    showToast('Nuvem conectada. Dados enviados e sincronização automática ativa.', 'success');
+                }
+                setCloudBadge('connected');
+                setAutosaveBadge('saved');
+            } catch (err) {
+                console.error(err);
+                try {
+                    if (previous) localStorage.setItem(FIREBASE_URL_KEY, previous);
+                    else localStorage.removeItem(FIREBASE_URL_KEY);
+                } catch (e) { /* ignore */ }
+                setCloudBadge('error');
+                showToast(cloudErrorMessage(err), 'error');
+            }
+        }
+
+        function disconnectFirebaseSync() {
+            try { localStorage.removeItem(FIREBASE_URL_KEY); } catch (e) { /* ignore */ }
+            clearTimeout(cloudTimer);
+            document.getElementById('firebase-db-url').value = '';
+            setCloudBadge('off');
+            setAutosaveBadge('saved');
+            showToast('Sincronização em nuvem desconectada. Os dados continuam salvos neste navegador.', 'info');
+        }
+
+        async function pullFromCloudIfNewer() {
+            if (!getFirebaseUrl()) return;
+            try {
+                const remote = await cloudFetch('GET');
+                if (remote && typeof remote === 'object' && Number(remote.updatedAt) > Number(state.updatedAt)) {
+                    state = normalizeState(remote);
+                    if (editingQuoteId && !getQuote(editingQuoteId)) editingQuoteId = null;
+                    afterStateReplaced();
+                    saveState({ skipCloud: true, keepTimestamp: true });
+                    showToast('Dados atualizados a partir da nuvem.', 'info');
+                } else if (!remote || Number(remote.updatedAt) < Number(state.updatedAt)) {
+                    await pushToCloud();
+                }
+                setCloudBadge('connected');
+            } catch (err) {
+                console.error('Falha ao sincronizar com a nuvem', err);
+                setCloudBadge('error');
+            }
+        }
+
+        // ==========================================
+        // 11. DADOS DE EXEMPLO & LIMPEZA
+        // ==========================================
+        function buildDemoData() {
+            const s = createEmptyState();
+            const now = Date.now();
+            const day = 86400000;
+            s.printers = [
+                { id: uid('p'), name: 'Bambu Lab A1 Combo (AMS Lite)', cost: 3800, lifespan: 3500, watts: 150, maint: 0.8 },
+                { id: uid('p'), name: 'Creality Ender 3 V3 SE', cost: 1400, lifespan: 2500, watts: 120, maint: 0.6 }
+            ];
+            s.filaments = [
+                { id: uid('f'), brand: 'Voolt3D', material: 'PLA', colorName: 'Azul Elétrico', colorHex: '#0077ff', totalWeight: 1000, remWeight: 1000, pricePerKg: 115, density: 1.24, createdAt: now },
+                { id: uid('f'), brand: 'Voolt3D', material: 'PLA', colorName: 'Prata Metálico', colorHex: '#cbd5e1', totalWeight: 1000, remWeight: 1000, pricePerKg: 120, density: 1.24, createdAt: now },
+                { id: uid('f'), brand: '3DFila', material: 'PETG', colorName: 'Preto Fosco', colorHex: '#1f2937', totalWeight: 1000, remWeight: 640, pricePerKg: 125, density: 1.27, createdAt: now },
+                { id: uid('f'), brand: '3DFila', material: 'PLA', colorName: 'Branco Neve', colorHex: '#f8fafc', totalWeight: 1000, remWeight: 420, pricePerKg: 110, density: 1.24, createdAt: now }
+            ];
+            const [blue, silver, black, white] = s.filaments;
+            const p0 = s.printers[0];
+            const base = {
+                clientContact: '', quantity: 1, filPrice: 115, weight: 85, amsNotes: '',
+                printerId: p0.id, hours: 4, minutes: 30, watts: p0.watts, kwhPrice: 0.95,
+                printerCost: p0.cost, lifespan: p0.lifespan, maint: p0.maint,
+                laborMin: 15, laborRate: 30, extras: 2.5, failureRate: 10, markup: 150,
+                notes: 'Camada 0.20mm, preenchimento 15% gyroid. Prazo: 3 dias úteis. Validade: 7 dias.',
+                overridePrice: null, mode: 'single', amsSlots: []
+            };
+            const slot = (f, g) => ({ filamentId: f.id, label: filLabel(f), material: f.material, colorHex: f.colorHex, pricePerKg: f.pricePerKg, grams: g });
+            const demos = [
+                { daysAgo: 58, status: 'Concluído', input: { projectName: 'Troféu Personalizado RI 3D', clientName: 'Academia Força Total', clientContact: '(98) 98888-1111', quantity: 3, mode: 'ams', amsSlots: [slot(blue, 60), slot(silver, 45), slot(black, 15)], amsNotes: 'Torre de purga incluída', hours: 6, minutes: 10 } },
+                { daysAgo: 34, status: 'Concluído', input: { projectName: 'Suporte de Headset', clientName: 'João Silva', clientContact: '(98) 99999-2222', filamentId: black.id, filPrice: black.pricePerKg, weight: 110, hours: 5, minutes: 0 } },
+                { daysAgo: 12, status: 'Concluído', input: { projectName: 'Chaveiros Logo Empresa', clientName: 'Empresa X Ltda', quantity: 25, filamentId: blue.id, filPrice: blue.pricePerKg, weight: 8, hours: 0, minutes: 25, laborMin: 3, extras: 0.8, markup: 180 } },
+                { daysAgo: 4, status: 'Em Produção', input: { projectName: 'Vaso Decorativo Low Poly', clientName: 'Maria Oliveira', filamentId: white.id, filPrice: white.pricePerKg, weight: 140, hours: 7, minutes: 40 } },
+                { daysAgo: 1, status: 'Pendente', input: { projectName: 'Miniatura Personagem (Multicor)', clientName: 'Loja Geek SLZ', mode: 'ams', amsSlots: [slot(white, 30), slot(blue, 18), slot(black, 12), slot(silver, 8)], amsNotes: '52 trocas de cor', hours: 3, minutes: 45, markup: 200 } }
+            ];
+            const prevState = state;
+            state = s;
+            demos.forEach(d => {
+                const ts = now - d.daysAgo * day;
+                const input = { ...base, ...d.input, status: d.status };
+                const q = {
+                    id: uid('q'),
+                    number: s.nextQuoteNumber++,
+                    createdAt: ts - 2 * day,
+                    updatedAt: ts,
+                    completedAt: d.status === 'Concluído' ? ts : null,
+                    status: d.status,
+                    input,
+                    calc: computeQuote(input),
+                    stockDeducted: false
+                };
+                s.quotes.unshift(q);
+                if (q.status === 'Concluído') applyStockForQuote(q, ts);
+            });
+            s.consumption.push({
+                id: uid('c'), date: now - 20 * day, quoteId: null, description: 'Torre de calibração de fluxo',
+                filamentId: white.id, filamentLabel: filLabel(white), colorHex: white.colorHex, material: white.material,
+                origin: 'Baixa Manual', reason: 'Teste / Calibração', grams: 35, deducted: 35, cost: 35 / 1000 * white.pricePerKg
+            });
+            white.remWeight = Math.max(0, white.remWeight - 35);
+            state = prevState;
+            return s;
+        }
+
+        function loadDemoData(askConfirm) {
+            if (askConfirm && !confirm('Restaurar os dados de exemplo? Todos os dados atuais (projetos, filamentos e impressoras) serão substituídos.')) return;
+            const settings = { ...state.settings };
+            state = buildDemoData();
+            if (askConfirm) state.settings = settings;
+            editingQuoteId = null;
+            afterStateReplaced();
+            saveState();
+            if (askConfirm) {
+                closeModal('modal-settings');
+                showToast('Dados de exemplo restaurados.', 'success');
+            }
+        }
+
+        function clearAllData() {
+            if (!confirm('Apagar TODOS os dados (projetos, filamentos, impressoras, histórico e configurações)? Esta ação não pode ser desfeita.\n\nDica: exporte um backup antes.')) return;
+            state = createEmptyState();
+            editingQuoteId = null;
+            afterStateReplaced();
+            saveState();
+            closeModal('modal-settings');
+            showToast('Todos os dados foram apagados.', 'success');
+        }
+
+        // ==========================================
+        // 12. RENDER GERAL & INICIALIZAÇÃO
+        // ==========================================
+        function renderBadges() {
+            setText('badge-quotes-count', String(state.quotes.length));
+            setText('badge-filaments-count', String(state.filaments.length));
+        }
+
+        function renderAll() {
+            renderFilamentSelects();
+            renderPrinterSelect();
+            renderBadges();
+            renderDashboard();
+            renderQuotes();
+            renderFilaments();
+            renderConsumptionSection();
+            updateEditingBadge();
+            renderCalculator();
+            const settingsOpen = !document.getElementById('modal-settings').classList.contains('hidden');
+            if (settingsOpen) renderPrintersList();
+        }
+
+        function afterStateReplaced() {
+            const draft = state.draft;
+            if (draft) {
+                editingQuoteId = draft.editingQuoteId && getQuote(draft.editingQuoteId) ? draft.editingQuoteId : null;
+                writeCalcForm({ ...defaultCalcData(), ...draft });
+            } else {
+                editingQuoteId = null;
+                writeCalcForm(defaultCalcData());
+            }
+            renderAll();
+        }
+
+        function init() {
+            const stored = loadState();
+            if (stored) {
+                state = stored;
+            } else {
+                state = buildDemoData();
+                saveState({ skipCloud: true, keepTimestamp: true });
+            }
+
+            afterStateReplaced();
+
+            let tab = 'dashboard';
+            try { tab = localStorage.getItem(ACTIVE_TAB_KEY) || 'dashboard'; } catch (e) { /* ignore */ }
+            switchTab(tab);
+            setAutosaveBadge('saved');
+
+            // Fechar modais com ESC ou clique no fundo
+            document.querySelectorAll('[id^="modal-"]').forEach(modal => {
+                modal.addEventListener('click', e => { if (e.target === modal) closeModal(modal.id); });
+            });
+            document.addEventListener('keydown', e => {
+                if (e.key !== 'Escape') return;
+                const open = Array.from(document.querySelectorAll('[id^="modal-"]')).filter(m => !m.classList.contains('hidden'));
+                if (open.length) closeModal(open[open.length - 1].id);
+            });
+
+            // Sincronizar entre abas do navegador
+            window.addEventListener('storage', e => {
+                if (e.key !== STORAGE_KEY || !e.newValue) return;
+                try {
+                    state = normalizeState(JSON.parse(e.newValue));
+                    renderAll();
+                } catch (err) { /* ignore */ }
+            });
+
+            // Nuvem: buscar atualizações ao abrir e ao voltar para a aba
+            if (getFirebaseUrl()) pullFromCloudIfNewer();
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') pullFromCloudIfNewer();
+            });
+
+            if (!chartsAvailable()) {
+                showToast('Os gráficos não carregaram (sem internet?). O restante do sistema funciona normalmente.', 'warning');
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
