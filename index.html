@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RI 3D | Impressão que Transforma Ideias — Gestão, Calculadora & Lucros</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts: Inter, Orbitron & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Orbitron', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        ri: {
+                            blue: '#0077ff',
+                            electric: '#1d8cf8',
+                            glow: '#38bdf8',
+                            dark: '#0b0d10',
+                            surface: '#13171e',
+                            card: '#181d26',
+                            border: '#252d3a',
+                            silver: '#e2e8f0'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0b0d10; }
+        ::-webkit-scrollbar-thumb { background: #252d3a; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #0077ff; }
+
+        .text-silver-metallic {
+            background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 55%, #94a3b8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .text-blue-electric {
+            background: linear-gradient(180deg, #38bdf8 0%, #0077ff 60%, #0051b3 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        @media print {
+            body * { visibility: hidden; }
+            #printable-quote-area, #printable-quote-area * { visibility: visible; }
+            #printable-quote-area {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                color: black !important;
+                padding: 24px;
+                z-index: 9999;
+                box-shadow: none !important;
+            }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-ri-dark text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-ri-blue selection:text-white">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-ri-surface/95 backdrop-blur-md border-b border-ri-border sticky top-0 z-40 shadow-lg shadow-black/40 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-20">
+                
+                <!-- Brand Logo RI 3D (SVG Customizado) -->
+                <div onclick="switchTab('dashboard')" class="flex items-center gap-3.5 cursor-pointer group">
+                    <div class="w-12 h-12 rounded-xl bg-gradient-to-b from-[#1a1f29] to-[#0b0d10] border border-ri-border group-hover:border-ri-blue/50 flex items-center justify-center shadow-lg shadow-ri-blue/15 p-1.5 flex-shrink-0 transition">
+                        <svg viewBox="0 0 120 120" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="silverGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#ffffff"/>
+                                    <stop offset="55%" stop-color="#cbd5e1"/>
+                                    <stop offset="100%" stop-color="#64748b"/>
+                                </linearGradient>
+                                <linearGradient id="blueGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#38bdf8"/>
+                                    <stop offset="50%" stop-color="#0077ff"/>
+                                    <stop offset="100%" stop-color="#004499"/>
+                                </linearGradient>
+                            </defs>
+                            <!-- R Prata Estilizado -->
+                            <path d="M16 26 H54 C67 26 74 33 74 44 C74 53 68 59 59 61 L74 86 H59 L46 63 H30 V86 H16 V26 Z M30 38 V52 H52 C57 52 60 49 60 45 C60 40 57 38 52 38 H30 Z" fill="url(#silverGrad)"/>
+                            <!-- Extrusora / Hotend Superior -->
+                            <path d="M84 6 C84 12 88 14 88 18" stroke="#0077ff" stroke-width="3" fill="none" stroke-linecap="round"/>
+                            <rect x="78" y="18" width="20" height="15" rx="2" fill="#2d3748" stroke="#4a5568" stroke-width="1"/>
+                            <polygon points="83,33 93,33 90,41 86,41" fill="#94a3b8"/>
+                            <!-- Filamento Azul Fluindo até o Cubo -->
+                            <path d="M88 41 C88 49 74 51 74 61" stroke="url(#blueGrad)" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+                            <!-- Cubo Aramado Azul Isométrico -->
+                            <g stroke="url(#blueGrad)" stroke-width="2.4" fill="none" stroke-linejoin="round">
+                                <polygon points="74,61 88,69 88,85 74,93 60,85 60,69"/>
+                                <line x1="74" y1="61" x2="74" y2="77"/>
+                                <line x1="88" y1="69" x2="74" y2="77"/>
+                                <line x1="60" y1="69" x2="74" y2="77"/>
+                                <line x1="74" y1="77" x2="74" y2="93"/>
+                                <line x1="60" y1="69" x2="88" y2="85" stroke-width="1.4" opacity="0.8"/>
+                                <line x1="88" y1="69" x2="60" y2="85" stroke-width="1.4" opacity="0.8"/>
+                            </g>
+                            <!-- Letra I Azul à Direita -->
+                            <path d="M96 44 L108 38 V86 H96 V44 Z" fill="url(#blueGrad)"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5 font-display font-extrabold text-xl tracking-wider leading-none">
+                            <span class="text-silver-metallic">RI</span>
+                            <span class="text-blue-electric">3D</span>
+                        </div>
+                        <p class="text-[10px] sm:text-[11px] tracking-[0.16em] uppercase text-slate-400 font-medium mt-1">
+                            Impressão que transforma ideias
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Header Right Actions & Auto-Save Indicator -->
+                <div class="flex items-center gap-2 sm:gap-2.5">
+                    <!-- Indicador de Salvamento Automático em Tempo Real -->
+                    <div id="autosave-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-ri-dark border border-ri-border text-[11px] sm:text-xs text-slate-300 transition">
+                        <span id="autosave-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        <span id="autosave-text" class="font-mono">Salvo automaticamente</span>
+                    </div>
+
+                    <button onclick="openModal('modal-settings')" class="px-3 py-2 rounded-xl bg-ri-card hover:bg-slate-800 border border-ri-border hover:border-ri-blue/50 text-xs font-medium text-slate-200 flex items-center gap-2 transition" title="Configurações da Empresa RI 3D & Impressoras">
+                        <i class="fa-solid fa-sliders text-slate-300"></i>
+                        <span class="hidden md:inline">Empresa & Máquinas</span>
+                    </button>
+
+                    <button onclick="openModal('modal-cloud')" class="px-3 py-2 rounded-xl bg-ri-card hover:bg-slate-800 border border-ri-border hover:border-ri-blue/50 text-xs font-medium text-slate-200 flex items-center gap-2 transition shadow-sm" title="Sincronização em Nuvem Gratuita & Backup">
+                        <i class="fa-solid fa-cloud-arrow-up text-ri-electric"></i>
+                        <span class="hidden md:inline">Nuvem & Backup</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4 Main Navigation Tabs -->
+            <nav class="flex space-x-1.5 sm:space-x-2 overflow-x-auto pb-2.5 pt-1 no-scrollbar" aria-label="Tabs">
+                <button onclick="switchTab('dashboard')" id="tab-btn-dashboard" class="tab-btn active flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap transition bg-ri-blue text-white shadow-md shadow-ri-blue/25">
+                    <i class="fa-solid fa-chart-line"></i> Painel & Lucros
+                </button>
+                <button onclick="switchTab('calculator')" id="tab-btn-calculator" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-slate-400 hover:text-white hover:bg-ri-card">
+                    <i class="fa-solid fa-calculator"></i> Calculadora & PDF
+                </button>
+                <button onclick="switchTab('quotes')" id="tab-btn-quotes" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-slate-400 hover:text-white hover:bg-ri-card">
+                    <i class="fa-solid fa-folder-open"></i> Projetos & Resumos
+                    <span id="badge-quotes-count" class="ml-1 px-2 py-0.5 text-xs rounded-full bg-ri-dark border border-ri-border text-slate-300 font-mono">0</span>
+                </button>
+                <button onclick="switchTab('filaments')" id="tab-btn-filaments" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-slate-400 hover:text-white hover:bg-ri-card">
+                    <i class="fa-solid fa-compact-disc"></i> Filamentos & Consumo
+                    <span id="badge-filaments-count" class="ml-1 px-2 py-0.5 text-xs rounded-full bg-ri-dark border border-ri-border text-slate-300 font-mono">0</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- ===================================================================== -->
+        <!-- ABA 1: PAINEL & LUCROS (DASHBOARD FINANCEIRO & OPERACIONAL)           -->
+        <!-- ===================================================================== -->
+        <section id="tab-dashboard" class="tab-content space-y-6">
+            <!-- Top Filter Bar -->
+            <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-white flex items-center gap-2.5">
+                        <span class="w-8 h-8 rounded-xl bg-ri-blue/20 text-ri-electric flex items-center justify-center text-sm"><i class="fa-solid fa-chart-line"></i></span>
+                        Painel de Lucros & Resultados — RI 3D
+                    </h1>
+                    <p class="text-xs text-slate-400 mt-0.5">Acompanhe faturamento bruto, custos operacionais, lucro líquido mensal e desempenho de materiais.</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <div class="flex items-center gap-2 bg-ri-dark border border-ri-border rounded-xl px-3 py-2">
+                        <i class="fa-regular fa-calendar text-ri-electric text-xs"></i>
+                        <select id="dash-month-filter" onchange="renderDashboard()" class="bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer">
+                            <!-- Populated dynamically -->
+                        </select>
+                    </div>
+
+                    <div class="flex items-center gap-2 bg-ri-dark border border-ri-border rounded-xl px-3 py-2">
+                        <span class="text-[11px] text-slate-400">Ano:</span>
+                        <select id="dash-year-filter" onchange="renderDashboard()" class="bg-transparent text-xs font-mono font-semibold text-white focus:outline-none cursor-pointer">
+                            <!-- Populated dynamically -->
+                        </select>
+                    </div>
+
+                    <button onclick="switchTab('calculator')" class="bg-ri-blue hover:bg-ri-electric text-white font-semibold py-2 px-4 rounded-xl text-xs flex items-center gap-2 shadow-lg shadow-ri-blue/25 transition">
+                        <i class="fa-solid fa-plus"></i> Novo Orçamento
+                    </button>
+                </div>
+            </div>
+
+            <!-- 5 KPI Cards do Período -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4 shadow-lg">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-400">Faturamento Bruto</span>
+                        <span class="w-7 h-7 rounded-lg bg-ri-blue/15 text-ri-electric flex items-center justify-center text-xs"><i class="fa-solid fa-coins"></i></span>
+                    </div>
+                    <p id="dash-kpi-revenue" class="text-xl font-bold font-mono text-white mt-2">R$ 0,00</p>
+                    <span id="dash-kpi-revenue-sub" class="text-[11px] text-slate-500 mt-1 block">0 projetos concluídos</span>
+                </div>
+
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4 shadow-lg">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-400">Custo Operacional</span>
+                        <span class="w-7 h-7 rounded-lg bg-rose-500/15 text-rose-400 flex items-center justify-center text-xs"><i class="fa-solid fa-receipt"></i></span>
+                    </div>
+                    <p id="dash-kpi-costs" class="text-xl font-bold font-mono text-slate-200 mt-2">R$ 0,00</p>
+                    <span class="text-[11px] text-slate-500 mt-1 block">Material, energia, máq. e extras</span>
+                </div>
+
+                <div class="bg-gradient-to-br from-emerald-500/15 to-ri-surface border border-emerald-500/35 rounded-2xl p-4 shadow-lg">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-emerald-200 font-medium">Lucro Líquido</span>
+                        <span class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs"><i class="fa-solid fa-sack-dollar"></i></span>
+                    </div>
+                    <p id="dash-kpi-profit" class="text-xl font-bold font-mono text-emerald-400 mt-2">R$ 0,00</p>
+                    <span id="dash-kpi-margin" class="text-[11px] font-mono text-emerald-300/80 mt-1 block">Margem média: 0.0%</span>
+                </div>
+
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4 shadow-lg">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-400">Total de Projetos</span>
+                        <span class="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center text-xs"><i class="fa-solid fa-cubes"></i></span>
+                    </div>
+                    <p id="dash-kpi-projects" class="text-xl font-bold font-mono text-white mt-2">0</p>
+                    <span id="dash-kpi-projects-sub" class="text-[11px] text-amber-400/90 mt-1 block">R$ 0,00 em aberto/prod.</span>
+                </div>
+
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4 shadow-lg">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-400">Filamento Usado</span>
+                        <span class="w-7 h-7 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center text-xs"><i class="fa-solid fa-weight-hanging"></i></span>
+                    </div>
+                    <p id="dash-kpi-weight" class="text-xl font-bold font-mono text-sky-400 mt-2">0 g</p>
+                    <span id="dash-kpi-weight-kg" class="text-[11px] font-mono text-slate-500 mt-1 block">0.00 kg no período</span>
+                </div>
+            </div>
+
+            <!-- Charts Row -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Gráfico Mensal de Receita vs Lucro (8 cols) -->
+                <div class="lg:col-span-8 bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h2 class="text-base font-bold text-white">Receita vs. Lucro Líquido (<span id="dash-chart-year-label">2026</span>)</h2>
+                            <p class="text-xs text-slate-400">Evolução mês a mês dos projetos concluídos no ano selecionado.</p>
+                        </div>
+                        <div class="flex items-center gap-3 text-[11px]">
+                            <span class="flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-sm bg-[#0077ff]"></span> Receita Bruta</span>
+                            <span class="flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-sm bg-[#10b981]"></span> Lucro Líquido</span>
+                        </div>
+                    </div>
+                    <div class="h-64 w-full relative">
+                        <canvas id="dashMonthlyChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Composição Financeira do Período (4 cols) -->
+                <div class="lg:col-span-4 bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+                    <div>
+                        <h2 class="text-base font-bold text-white">Composição do Período</h2>
+                        <p class="text-xs text-slate-400">Proporção entre custos operacionais e lucro líquido.</p>
+                    </div>
+                    <div class="h-48 w-full relative my-2">
+                        <canvas id="dashBreakdownChart"></canvas>
+                    </div>
+                    <div class="space-y-1.5 text-xs pt-2 border-t border-ri-border">
+                        <div class="flex justify-between">
+                            <span class="text-slate-400 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[#0077ff]"></span> Material (Est.)</span>
+                            <span id="dash-bd-material" class="font-mono text-slate-200">R$ 0,00</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[#38bdf8]"></span> Operação (Energia/Máq./Extras)</span>
+                            <span id="dash-bd-ops" class="font-mono text-slate-200">R$ 0,00</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-emerald-300 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[#10b981]"></span> Lucro Líquido</span>
+                            <span id="dash-bd-profit" class="font-mono font-bold text-emerald-400">R$ 0,00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom Summary Row: Ranking Materiais Lucrativos, Low Stock & Recent Projects -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Ranking de Materiais Mais Lucrativos -->
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-trophy text-amber-400"></i> Materiais Mais Lucrativos
+                        </h3>
+                        <button onclick="switchTab('filaments')" class="text-[11px] text-ri-glow hover:underline">Ver estoque</button>
+                    </div>
+                    <div id="dash-top-materials-list" class="space-y-2.5 text-xs">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+
+                <!-- Alertas de Estoque Baixo -->
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Alertas de Estoque (&lt; 200g)
+                        </h3>
+                        <button onclick="switchTab('filaments')" class="text-[11px] text-ri-glow hover:underline">Repor estoque</button>
+                    </div>
+                    <div id="dash-low-stock-list" class="space-y-2.5 text-xs">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+
+                <!-- Projetos do Período -->
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-clock-rotate-left text-emerald-400"></i> Projetos Recentes
+                        </h3>
+                        <button onclick="switchTab('quotes')" class="text-[11px] text-ri-glow hover:underline">Ver todos</button>
+                    </div>
+                    <div id="dash-recent-projects-list" class="space-y-2.5 text-xs">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- ABA 2: CALCULADORA & PDF (PRECIFICAÇÃO COM SALVAMENTO AUTOMÁTICO)     -->
+        <!-- ===================================================================== -->
+        <section id="tab-calculator" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                <!-- Left Column: Technical Inputs (7 cols) -->
+                <div class="lg:col-span-7 space-y-5">
+                    
+                    <!-- Seção 1: Dados do Projeto & Cliente -->
+                    <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h2 class="text-base font-semibold text-white flex items-center gap-2.5">
+                                <span class="w-7 h-7 rounded-lg bg-ri-blue/15 text-ri-electric flex items-center justify-center text-sm"><i class="fa-solid fa-file-signature"></i></span>
+                                1. Identificação do Projeto & Cliente
+                            </h2>
+                            <div class="flex items-center gap-2">
+                                <span id="editing-project-badge" class="hidden px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-[11px] font-mono text-amber-300">Editando Projeto Salvo</span>
+                                <button type="button" onclick="resetCalculatorForm()" class="px-3 py-1.5 rounded-xl bg-ri-card hover:bg-slate-800 border border-ri-border text-xs text-slate-300 hover:text-white flex items-center gap-1.5 transition">
+                                    <i class="fa-solid fa-rotate-left text-ri-electric"></i> Limpar / Novo
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Nome do Projeto / Peça *</label>
+                                <input type="text" id="calc-project-name" placeholder="Ex: Troféu Personalizado RI 3D" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Nome do Cliente *</label>
+                                <input type="text" id="calc-client-name" placeholder="Ex: João Silva / Empresa X" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Contato / WhatsApp</label>
+                                <input type="text" id="calc-client-contact" placeholder="(98) 99999-9999" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Quantidade de Peças</label>
+                                <input type="number" id="calc-quantity" value="1" min="1" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Status ao Salvar</label>
+                                <select id="calc-initial-status" onchange="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-ri-blue">
+                                    <option value="Pendente">Orçamento Pendente</option>
+                                    <option value="Em Produção">Aprovado / Em Produção</option>
+                                    <option value="Concluído">Concluído (Baixar Estoque)</option>
+                                    <option value="Cancelado">Cancelado</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Seção 2: Material & Sistema Multicor (AMS) -->
+                    <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <h2 class="text-base font-semibold text-white flex items-center gap-2.5">
+                                <span class="w-7 h-7 rounded-lg bg-ri-blue/15 text-ri-electric flex items-center justify-center text-sm"><i class="fa-solid fa-layer-group"></i></span>
+                                2. Material & Sistema Multicor (AMS)
+                            </h2>
+
+                            <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                                <div class="inline-flex rounded-xl bg-ri-dark p-1 border border-ri-border">
+                                    <button type="button" id="btn-mode-single" onclick="setPrintMode('single')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-ri-blue text-white shadow">
+                                        <i class="fa-solid fa-circle mr-1 text-[10px]"></i> Cor Única
+                                    </button>
+                                    <button type="button" id="btn-mode-ams" onclick="setPrintMode('ams')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white">
+                                        <i class="fa-solid fa-palette mr-1"></i> Multicor (AMS)
+                                    </button>
+                                </div>
+                                <button type="button" onclick="quickAddAmsSlot()" class="px-3 py-2 rounded-xl bg-ri-blue/20 hover:bg-ri-blue text-ri-glow hover:text-white border border-ri-blue/50 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm" title="Adicionar um novo slot de filamento/cor AMS">
+                                    <i class="fa-solid fa-plus"></i> Adicionar Slot (AMS)
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- BLOCO MODO COR ÚNICA -->
+                        <div id="single-color-section" class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+                            <div class="sm:col-span-3">
+                                <label class="block text-xs font-medium text-slate-400 mb-1.5">Filamento do Estoque</label>
+                                <select id="calc-filament-select" onchange="onSelectFilament()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-ri-blue transition">
+                                    <option value="custom">-- Personalizado / Avulso --</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1.5">Custo (R$/kg)</label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-2.5 text-slate-500 text-xs">R$</span>
+                                    <input type="number" id="calc-fil-price" value="110.00" step="0.01" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl pl-8 pr-3 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                                </div>
+                            </div>
+
+                            <div class="sm:col-span-2">
+                                <div class="flex justify-between items-center mb-1.5">
+                                    <label class="text-xs font-medium text-slate-400">Peso Unitário + Suportes (g)</label>
+                                    <span id="calc-length-est" class="text-[11px] font-mono text-ri-glow">~0.0 m (1.75mm)</span>
+                                </div>
+                                <div class="relative">
+                                    <input type="number" id="calc-weight" value="85" step="1" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                                    <span class="absolute right-3.5 top-2.5 text-slate-500 text-sm">g</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- BLOCO MODO MULTICOR (AMS) -->
+                        <div id="ams-color-section" class="hidden space-y-3 pt-2 border-t border-ri-border/80">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-xs font-semibold text-ri-glow flex items-center gap-1.5">
+                                    <i class="fa-solid fa-swatchbook"></i> Filamentos & Cores no AMS (<span id="ams-slots-count-label">2 slots</span>)
+                                </span>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <button type="button" onclick="applyPreset4AmsSlots()" class="px-2.5 py-1 rounded-lg bg-ri-card hover:bg-slate-800 border border-ri-border text-slate-300 hover:text-white text-[11px] font-medium transition">
+                                        <i class="fa-solid fa-table-cells-large mr-1 text-ri-electric"></i> Preset 4 Slots AMS
+                                    </button>
+                                    <button type="button" onclick="resetExtraAmsSlots()" class="px-2.5 py-1 rounded-lg bg-ri-card hover:bg-rose-950/60 border border-ri-border text-slate-400 hover:text-rose-300 text-[11px] font-medium transition">
+                                        <i class="fa-solid fa-broom mr-1"></i> Limpar Slots Extras
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="ams-slots-container" class="space-y-2.5"></div>
+
+                            <button type="button" onclick="addAmsSlot()" class="w-full py-2.5 px-4 rounded-xl border-2 border-dashed border-ri-blue/50 hover:border-ri-blue bg-ri-blue/10 hover:bg-ri-blue/20 text-ri-glow hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-plus-circle text-sm"></i> + Adicionar Novo Slot de Cor
+                            </button>
+
+                            <div class="bg-ri-dark/90 border border-ri-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span class="text-slate-400">Peso Unitário Combinado (Peça + Purga):</span>
+                                <div class="font-mono font-bold text-white">
+                                    <span id="ams-total-weight-display" class="text-ri-glow">0 g</span>
+                                    <span class="text-slate-500 mx-1.5">|</span>
+                                    <span id="ams-total-cost-display" class="text-emerald-400">R$ 0,00</span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">
+                                    <i class="fa-solid fa-note-sticky text-ri-electric mr-1"></i> Observações Técnicas do AMS / Torre de Purga
+                                </label>
+                                <input type="text" id="calc-ams-notes" placeholder="Ex: 48 trocas de cor, torre de purga incluída, flush volume 0.85..." oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Seção 3: Tempo, Impressora & Energia -->
+                    <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-4">
+                        <h2 class="text-base font-semibold text-white flex items-center gap-2.5">
+                            <span class="w-7 h-7 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center text-sm"><i class="fa-solid fa-bolt"></i></span>
+                            3. Tempo de Impressão, Máquina & Energia
+                        </h2>
+
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1.5">Perfil de Impressora Salvo (Preenchimento Rápido)</label>
+                            <select id="calc-printer-select" onchange="onSelectPrinter()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-ri-blue transition">
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Horas (un.)</label>
+                                <input type="number" id="calc-hours" value="4" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Minutos (un.)</label>
+                                <input type="number" id="calc-minutes" value="30" min="0" max="59" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Potência (W)</label>
+                                <input type="number" id="calc-watts" value="150" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Tarifa (R$/kWh)</label>
+                                <input type="number" id="calc-kwh-price" value="0.95" step="0.01" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 border-t border-ri-border/70">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Valor Impressora (R$)</label>
+                                <input type="number" id="calc-printer-cost" value="3800" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Vida Útil (horas)</label>
+                                <input type="number" id="calc-printer-lifespan" value="3500" min="1" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Manutenção (R$/h)</label>
+                                <input type="number" id="calc-printer-maint" value="0.80" step="0.05" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Seção 4: Pós-processamento, Extras & Margens -->
+                    <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-4">
+                        <h2 class="text-base font-semibold text-white flex items-center gap-2.5">
+                            <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-sm"><i class="fa-solid fa-hand-holding-dollar"></i></span>
+                            4. Pós-processamento, Extras & Margem de Lucro
+                        </h2>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Pós-processo (min)</label>
+                                <input type="number" id="calc-labor-min" value="15" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Mão de Obra (R$/h)</label>
+                                <input type="number" id="calc-labor-rate" value="30.00" step="1" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Insumos Extras (R$)</label>
+                                <input type="number" id="calc-extras" value="2.50" step="0.50" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-ri-border/70">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Taxa de Falha / Risco (%)</label>
+                                <input type="number" id="calc-failure-rate" value="10" min="0" max="100" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:outline-none focus:border-ri-blue">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-ri-electric mb-1">Margem de Lucro / Markup (%)</label>
+                                <input type="number" id="calc-markup" value="150" min="0" oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-blue/60 rounded-xl px-3.5 py-2 text-sm font-mono font-bold text-ri-glow focus:outline-none focus:border-ri-blue">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1">Observações Comerciais / Prazo (para Proposta PDF)</label>
+                            <textarea id="calc-quote-notes" rows="2" placeholder="Ex: Camada 0.20mm, preenchimento 15% gyroid, prazo de entrega: 3 dias úteis. Validade: 7 dias." oninput="onCalculatorInput()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-ri-blue"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Financial Summary & Actions (5 cols) -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div class="bg-ri-surface border border-ri-border rounded-2xl p-6 shadow-xl sticky top-24 space-y-5">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-base font-bold text-white">Resumo Financeiro RI 3D</h2>
+                            <span id="res-qty-badge" class="px-2.5 py-1 rounded-lg bg-ri-dark border border-ri-border text-xs font-mono text-slate-300">1 unidade</span>
+                        </div>
+
+                        <!-- Main KPI Cards -->
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="bg-ri-dark border border-ri-border rounded-xl p-3.5">
+                                <span class="text-xs text-slate-400 block">Custo de Produção</span>
+                                <span id="res-total-cost" class="text-xl font-bold font-mono text-slate-200 mt-1 block">R$ 0,00</span>
+                                <span id="res-unit-cost" class="text-[11px] font-mono text-slate-500">R$ 0,00 / un</span>
+                            </div>
+                            <div class="bg-gradient-to-br from-ri-blue/25 to-sky-500/5 border border-ri-blue/50 rounded-xl p-3.5">
+                                <span class="text-xs text-ri-glow block font-medium">Preço Final Cliente</span>
+                                <span id="res-sale-price" class="text-2xl font-bold font-mono text-white mt-1 block">R$ 0,00</span>
+                                <span id="res-unit-price" class="text-[11px] font-mono text-sky-300/80">R$ 0,00 / un</span>
+                            </div>
+                        </div>
+
+                        <!-- Ajuste Manual Opcional do Preço Final -->
+                        <div class="bg-ri-dark border border-ri-border rounded-xl p-3 flex items-center justify-between gap-3">
+                            <div>
+                                <span class="text-xs font-medium text-slate-300 block">Preço Final Personalizado (R$)</span>
+                                <span class="text-[10px] text-slate-500">Deixe vazio para usar o sugerido</span>
+                            </div>
+                            <input type="number" step="0.01" min="0" id="calc-override-price" placeholder="Automático" oninput="onCalculatorInput()" class="w-32 bg-ri-surface border border-ri-border focus:border-ri-blue rounded-lg px-3 py-1.5 text-sm font-mono font-bold text-ri-glow text-right focus:outline-none">
+                        </div>
+
+                        <!-- Net Profit Banner -->
+                        <div class="bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-4 py-3 flex items-center justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <i class="fa-solid fa-sack-dollar text-emerald-400"></i>
+                                <span class="text-sm font-medium text-emerald-200">Lucro Líquido Estimado</span>
+                            </div>
+                            <span id="res-net-profit" class="text-base font-bold font-mono text-emerald-400">R$ 0,00</span>
+                        </div>
+
+                        <!-- Chart & Detailed Breakdown -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                            <div class="h-40 flex items-center justify-center">
+                                <canvas id="costChart"></canvas>
+                            </div>
+                            <div class="space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center py-1 border-b border-ri-border/80">
+                                    <span class="flex items-center gap-1.5 text-slate-400"><span class="w-2.5 h-2.5 rounded-full bg-[#0077ff]"></span> Material</span>
+                                    <span id="bk-material" class="font-mono text-slate-200">R$ 0,00</span>
+                                </div>
+                                <div class="flex justify-between items-center py-1 border-b border-ri-border/80">
+                                    <span class="flex items-center gap-1.5 text-slate-400"><span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8]"></span> Energia</span>
+                                    <span id="bk-energy" class="font-mono text-slate-200">R$ 0,00</span>
+                                </div>
+                                <div class="flex justify-between items-center py-1 border-b border-ri-border/80">
+                                    <span class="flex items-center gap-1.5 text-slate-400"><span class="w-2.5 h-2.5 rounded-full bg-[#94a3b8]"></span> Deprec./Manut.</span>
+                                    <span id="bk-machine" class="font-mono text-slate-200">R$ 0,00</span>
+                                </div>
+                                <div class="flex justify-between items-center py-1 border-b border-ri-border/80">
+                                    <span class="flex items-center gap-1.5 text-slate-400"><span class="w-2.5 h-2.5 rounded-full bg-[#10b981]"></span> Mão de Obra</span>
+                                    <span id="bk-labor" class="font-mono text-slate-200">R$ 0,00</span>
+                                </div>
+                                <div class="flex justify-between items-center py-1 border-b border-ri-border/80">
+                                    <span class="flex items-center gap-1.5 text-slate-400"><span class="w-2.5 h-2.5 rounded-full bg-[#a855f7]"></span> Extras</span>
+                                    <span id="bk-extras" class="font-mono text-slate-200">R$ 0,00</span>
+                                </div>
+                                <div class="flex justify-between items-center py-1">
+                                    <span class="flex items-center gap-1.5 text-slate-400"><span class="w-2.5 h-2.5 rounded-full bg-[#f43f5e]"></span> Reserva Falha</span>
+                                    <span id="bk-risk" class="font-mono text-slate-200">R$ 0,00</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Detalhamento AMS no Resumo -->
+                        <div id="res-ams-breakdown" class="hidden bg-ri-dark border border-ri-blue/30 rounded-xl p-3 space-y-1.5">
+                            <div class="text-[11px] font-semibold uppercase tracking-wider text-ri-glow flex items-center justify-between">
+                                <span><i class="fa-solid fa-palette mr-1"></i> Consumo por Slot (AMS)</span>
+                                <span id="res-ams-total-g" class="font-mono">0g total</span>
+                            </div>
+                            <div id="res-ams-items-list" class="space-y-1 text-xs"></div>
+                        </div>
+
+                        <!-- Two Highlighted Action Buttons -->
+                        <div class="space-y-2.5 pt-2 border-t border-ri-border">
+                            <button onclick="previewCurrentQuotePDF()" class="w-full bg-gradient-to-r from-ri-blue to-sky-500 hover:from-ri-electric hover:to-sky-400 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-ri-blue/30 flex items-center justify-center gap-2.5 text-sm transition">
+                                <i class="fa-solid fa-file-pdf text-base"></i> Gerar Proposta PDF
+                            </button>
+                            <button onclick="saveCurrentCalculationToProjects()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 text-sm transition">
+                                <i class="fa-solid fa-floppy-disk"></i> Salvar Projeto & Orçamento
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- ABA 3: PROJETOS & RESUMOS (ARMAZENAMENTO & RESUMOS CONSOLIDADOS)      -->
+        <!-- ===================================================================== -->
+        <section id="tab-quotes" class="tab-content hidden space-y-6">
+            <!-- Consolidated Summary Bar -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Total de Projetos Salvos</span>
+                    <p id="stat-total-projects" class="text-xl font-bold font-mono text-white mt-1">0</p>
+                </div>
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Orçamentos Pendentes</span>
+                    <p id="stat-pending-val" class="text-xl font-bold font-mono text-amber-400 mt-1">R$ 0,00</p>
+                </div>
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Em Produção</span>
+                    <p id="stat-production-val" class="text-xl font-bold font-mono text-ri-electric mt-1">R$ 0,00</p>
+                </div>
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Faturamento Concluído</span>
+                    <p id="stat-revenue" class="text-xl font-bold font-mono text-white mt-1">R$ 0,00</p>
+                </div>
+                <div class="bg-ri-surface border border-emerald-500/30 rounded-2xl p-4">
+                    <span class="text-xs text-emerald-300">Lucro Acumulado</span>
+                    <p id="stat-profit" class="text-xl font-bold font-mono text-emerald-400 mt-1">R$ 0,00</p>
+                </div>
+            </div>
+
+            <!-- Header & Filters -->
+            <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-lg font-bold text-white">Projetos Armazenados & Resumos — RI 3D</h2>
+                    <p class="text-xs text-slate-400">Altere o status para "Concluído" para dar baixa automática nos filamentos do estoque (e estornar se revertido).</p>
+                </div>
+
+                <div class="flex flex-wrap gap-2.5">
+                    <div class="relative flex-grow sm:flex-grow-0">
+                        <i class="fa-solid fa-search absolute left-3.5 top-3 text-slate-500 text-xs"></i>
+                        <input type="text" id="quotes-search" oninput="renderQuotes()" placeholder="Buscar cliente, projeto ou ID..." class="w-full sm:w-56 bg-ri-dark border border-ri-border rounded-xl pl-9 pr-3.5 py-2 text-xs text-white focus:outline-none focus:border-ri-blue">
+                    </div>
+                    <select id="quotes-filter-status" onchange="renderQuotes()" class="bg-ri-dark border border-ri-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-ri-blue">
+                        <option value="ALL">Todos os Status</option>
+                        <option value="Pendente">Orçamento Pendente</option>
+                        <option value="Em Produção">Aprovado / Em Produção</option>
+                        <option value="Concluído">Concluído</option>
+                        <option value="Cancelado">Cancelado</option>
+                    </select>
+                    <select id="quotes-filter-month" onchange="renderQuotes()" class="bg-ri-dark border border-ri-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-ri-blue">
+                        <option value="ALL">Todos os Meses</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Projects List -->
+            <div id="quotes-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                <!-- Populated by JS -->
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- ABA 4: FILAMENTOS & CONSUMO (ESTOQUE + HISTÓRICO + BAIXA MANUAL)      -->
+        <!-- ===================================================================== -->
+        <section id="tab-filaments" class="tab-content hidden space-y-6">
+            <!-- Header Estoque -->
+            <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-compact-disc text-ri-electric"></i> Filamentos & Gestão de Consumo — RI 3D
+                    </h2>
+                    <p class="text-xs text-slate-400">Controle o saldo de cada carretel, acompanhe o consumo real, registre falhas/calibrações e estorne baixas.</p>
+                </div>
+                <button onclick="openFilamentModal()" class="bg-ri-blue hover:bg-ri-electric text-white font-semibold py-2.5 px-4 rounded-xl shadow-lg shadow-ri-blue/25 flex items-center justify-center gap-2 text-sm transition">
+                    <i class="fa-solid fa-plus"></i> Adicionar Carretel
+                </button>
+            </div>
+
+            <!-- KPIs de Estoque & Consumo -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Saldo em Estoque</span>
+                    <p id="fil-stock-total-g" class="text-xl font-bold font-mono text-white mt-1">0 g</p>
+                    <span id="fil-stock-total-val" class="text-[11px] font-mono text-emerald-400">R$ 0,00 em material</span>
+                </div>
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Total Consumido</span>
+                    <p id="cons-total-grams" class="text-xl font-bold font-mono text-ri-glow mt-1">0 g</p>
+                    <span id="cons-total-kg" class="text-[11px] font-mono text-slate-500">0.00 kg gastos</span>
+                </div>
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Custo Material Gasto</span>
+                    <p id="cons-total-cost" class="text-xl font-bold font-mono text-slate-200 mt-1">R$ 0,00</p>
+                    <span id="cons-top-filament" class="text-[11px] text-slate-500 truncate block">Mais usado: --</span>
+                </div>
+                <div class="bg-ri-surface border border-ri-border rounded-2xl p-4">
+                    <span class="text-xs text-slate-400">Alertas (&lt; 200g)</span>
+                    <p id="cons-low-stock-count" class="text-xl font-bold font-mono text-amber-400 mt-1">0 carretéis</p>
+                    <span id="cons-low-stock-names" class="text-[11px] text-slate-500 truncate block">Estoque saudável</span>
+                </div>
+            </div>
+
+            <!-- Grid de Carretéis Cadastrados -->
+            <div>
+                <h3 class="text-sm font-bold uppercase tracking-wider text-slate-400 mb-3">Carretéis Cadastrados</h3>
+                <div id="filaments-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+
+            <!-- Grid: Lançamento Avulso + Gráfico de Consumo -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
+                <div class="lg:col-span-5 bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-4">
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <span class="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center text-xs"><i class="fa-solid fa-weight-scale"></i></span>
+                        Registrar Baixa Manual / Teste / Falha
+                    </h3>
+                    <p class="text-xs text-slate-400">Desconte gramas diretamente de um carretel para calibrações, falhas de impressão, purgas extras ou protótipos internos.</p>
+
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1">Carretel / Filamento *</label>
+                            <select id="manual-cons-filament" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-ri-blue focus:outline-none">
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Quantidade Gasta (g) *</label>
+                                <input type="number" id="manual-cons-grams" min="1" step="1" placeholder="Ex: 35" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white focus:border-ri-blue focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-400 mb-1">Motivo / Categoria</label>
+                                <select id="manual-cons-reason" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm text-white focus:border-ri-blue focus:outline-none">
+                                    <option value="Teste / Calibração">Teste / Calibração</option>
+                                    <option value="Falha de Impressão">Falha de Impressão</option>
+                                    <option value="Purga / Troca AMS">Purga / Troca AMS</option>
+                                    <option value="Protótipo Interno">Protótipo Interno</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1">Descrição / Observação</label>
+                            <input type="text" id="manual-cons-note" placeholder="Ex: Torre de calibração fluxo PLA" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm text-white focus:border-ri-blue focus:outline-none">
+                        </div>
+
+                        <button onclick="registerManualConsumption()" class="w-full bg-ri-blue hover:bg-ri-electric text-white font-semibold py-2.5 px-4 rounded-xl shadow-lg shadow-ri-blue/25 flex items-center justify-center gap-2 text-sm transition">
+                            <i class="fa-solid fa-minus-circle"></i> Descontar do Estoque
+                        </button>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-7 bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-base font-bold text-white flex items-center gap-2">
+                            <span class="w-7 h-7 rounded-lg bg-ri-blue/15 text-ri-electric flex items-center justify-center text-xs"><i class="fa-solid fa-chart-bar"></i></span>
+                            Consumo Acumulado por Carretel / Cor (g)
+                        </h3>
+                    </div>
+                    <div class="h-60 w-full relative">
+                        <canvas id="consumptionChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabela de Histórico de Movimentações -->
+            <div class="bg-ri-surface border border-ri-border rounded-2xl p-5 shadow-xl space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <h3 class="text-base font-bold text-white">Histórico Completo de Consumo & Movimentações</h3>
+                    <div class="flex gap-2">
+                        <select id="cons-filter-origin" onchange="renderConsumptionSection()" class="bg-ri-dark border border-ri-border rounded-xl px-3 py-1.5 text-xs text-white focus:border-ri-blue focus:outline-none">
+                            <option value="ALL">Todas as Origens</option>
+                            <option value="Orçamento Concluído">Projeto Concluído</option>
+                            <option value="Baixa Manual">Baixa Manual / Teste / Falha</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="border-b border-ri-border text-slate-400 uppercase tracking-wider">
+                                <th class="py-3 px-3">Data</th>
+                                <th class="py-3 px-3">Projeto / Descrição</th>
+                                <th class="py-3 px-3">Filamento / Cor</th>
+                                <th class="py-3 px-3">Origem</th>
+                                <th class="py-3 px-3 text-right">Peso</th>
+                                <th class="py-3 px-3 text-right">Custo Est.</th>
+                                <th class="py-3 px-3 text-center">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="consumption-history-tbody" class="divide-y divide-ri-border/60 text-slate-200">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-ri-border bg-ri-surface/60 py-4 mt-8 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <div class="flex items-center gap-2">
+                <span class="font-display font-bold text-slate-300">RI <span class="text-ri-electric">3D</span></span>
+                <span>•</span>
+                <span>Impressão que transforma ideias</span>
+            </div>
+            <div>Armazenamento automático ativo no navegador</div>
+        </div>
+    </footer>
+
+    <!-- ========================================================================= -->
+    <!-- MODALS                                                                    -->
+    <!-- ========================================================================= -->
+
+    <!-- Modal: Configurações da Empresa & Impressoras -->
+    <div id="modal-settings" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-ri-surface border border-ri-border rounded-2xl max-w-4xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-ri-border pb-3">
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-ri-electric"></i> Configurações da RI 3D & Perfis de Impressoras
+                </h3>
+                <button onclick="closeModal('modal-settings')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Impressoras (7 cols) -->
+                <div class="lg:col-span-7 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-sm font-bold text-white">Impressoras 3D Cadastradas</h4>
+                        <button onclick="openPrinterModal()" class="bg-ri-blue hover:bg-ri-electric text-white font-medium py-1.5 px-3 rounded-xl text-xs flex items-center gap-1.5 transition">
+                            <i class="fa-solid fa-plus"></i> Nova Impressora
+                        </button>
+                    </div>
+                    <div id="printers-list" class="space-y-2.5"></div>
+                </div>
+
+                <!-- Dados da Empresa (5 cols) -->
+                <div class="lg:col-span-5 space-y-3 bg-ri-dark border border-ri-border rounded-xl p-4">
+                    <h4 class="text-sm font-bold text-white">Dados Comerciais RI 3D</h4>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Nome da Empresa</label>
+                        <input type="text" id="set-studio-name" class="w-full bg-ri-surface border border-ri-border rounded-xl px-3 py-2 text-xs text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Slogan</label>
+                        <input type="text" id="set-studio-slogan" class="w-full bg-ri-surface border border-ri-border rounded-xl px-3 py-2 text-xs text-white">
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1">WhatsApp</label>
+                            <input type="text" id="set-studio-phone" class="w-full bg-ri-surface border border-ri-border rounded-xl px-3 py-2 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1">Chave PIX</label>
+                            <input type="text" id="set-studio-pix" class="w-full bg-ri-surface border border-ri-border rounded-xl px-3 py-2 text-xs text-white">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5 pt-1">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1">Tarifa (R$/kWh)</label>
+                            <input type="number" step="0.01" id="set-default-kwh" class="w-full bg-ri-surface border border-ri-border rounded-xl px-3 py-2 text-xs font-mono text-white">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-400 mb-1">Hora Técnica (R$)</label>
+                            <input type="number" step="1" id="set-default-labor" class="w-full bg-ri-surface border border-ri-border rounded-xl px-3 py-2 text-xs font-mono text-white">
+                        </div>
+                    </div>
+                    <button onclick="saveGlobalSettings()" class="w-full bg-ri-blue hover:bg-ri-electric text-white font-semibold py-2 rounded-xl text-xs transition">
+                        Salvar Dados da Empresa
+                    </button>
+
+                    <div class="pt-3 border-t border-ri-border flex gap-2">
+                        <button onclick="loadDemoData(true)" class="flex-1 bg-ri-card hover:bg-slate-800 text-slate-200 border border-ri-border py-1.5 px-2.5 rounded-lg text-[11px]">
+                            Restaurar Exemplos
+                        </button>
+                        <button onclick="clearAllData()" class="flex-1 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/50 py-1.5 px-2.5 rounded-lg text-[11px]">
+                            Limpar Tudo
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Adicionar/Editar Filamento -->
+    <div id="modal-filament" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-ri-surface border border-ri-border rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex justify-between items-center border-b border-ri-border pb-3">
+                <h3 id="modal-fil-title" class="text-lg font-bold text-white">Adicionar Filamento</h3>
+                <button onclick="closeModal('modal-filament')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <input type="hidden" id="fil-id">
+            <div class="space-y-3">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Marca *</label>
+                        <input type="text" id="fil-brand" placeholder="Ex: Voolt3D, 3DFila" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Material</label>
+                        <select id="fil-material" onchange="autoSetDensity()" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm text-white">
+                            <option value="PLA">PLA</option>
+                            <option value="PETG">PETG</option>
+                            <option value="ABS">ABS</option>
+                            <option value="ASA">ASA</option>
+                            <option value="TPU">TPU (Flexível)</option>
+                            <option value="Nylon">Nylon / PA</option>
+                            <option value="Resina">Resina UV</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="col-span-2">
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Nome da Cor *</label>
+                        <input type="text" id="fil-color-name" placeholder="Ex: Azul Elétrico" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Amostra Cor</label>
+                        <input type="color" id="fil-color-hex" value="#0077ff" class="w-full h-9 bg-ri-dark border border-ri-border rounded-xl cursor-pointer">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Peso Total Carretel (g)</label>
+                        <input type="number" id="fil-total-weight" value="1000" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Peso Restante (g)</label>
+                        <input type="number" id="fil-rem-weight" value="1000" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Preço Pago (R$/kg)</label>
+                        <input type="number" step="0.01" id="fil-price" value="115.00" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Densidade (g/cm³)</label>
+                        <input type="number" step="0.01" id="fil-density" value="1.24" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-ri-border">
+                <button onclick="closeModal('modal-filament')" class="px-4 py-2 rounded-xl bg-ri-card text-slate-300 text-sm">Cancelar</button>
+                <button onclick="saveFilament()" class="px-5 py-2 rounded-xl bg-ri-blue hover:bg-ri-electric text-white font-semibold text-sm">Salvar Filamento</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Adicionar/Editar Impressora -->
+    <div id="modal-printer" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-ri-surface border border-ri-border rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex justify-between items-center border-b border-ri-border pb-3">
+                <h3 class="text-lg font-bold text-white">Configurar Impressora 3D</h3>
+                <button onclick="closeModal('modal-printer')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <input type="hidden" id="prt-id">
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-400 mb-1">Nome / Modelo da Impressora *</label>
+                    <input type="text" id="prt-name" placeholder="Ex: Bambu Lab A1 Combo" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm text-white">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Valor de Aquisição (R$)</label>
+                        <input type="number" id="prt-cost" value="3200" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Vida Útil Estimada (horas)</label>
+                        <input type="number" id="prt-lifespan" value="3000" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Consumo Médio (Watts)</label>
+                        <input type="number" id="prt-watts" value="150" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Manutenção / Hora (R$/h)</label>
+                        <input type="number" step="0.10" id="prt-maint" value="0.80" class="w-full bg-ri-dark border border-ri-border rounded-xl px-3.5 py-2 text-sm font-mono text-white">
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-ri-border">
+                <button onclick="closeModal('modal-printer')" class="px-4 py-2 rounded-xl bg-ri-card text-slate-300 text-sm">Cancelar</button>
+                <button onclick="savePrinter()" class="px-5 py-2 rounded-xl bg-ri-blue hover:bg-ri-electric text-white font-semibold text-sm">Salvar Impressora</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Nuvem, Backup & Guia de Hospedagem Gratuita -->
+    <div id="modal-cloud" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-ri-surface border border-ri-border rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-ri-border pb-3">
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-cloud text-ri-electric"></i> Nuvem Gratuita, Backup & Hospedagem
+                </h3>
+                <button onclick="closeModal('modal-cloud')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div class="bg-ri-dark border border-ri-border rounded-xl p-4 space-y-3">
+                <h4 class="text-sm font-semibold text-white">1. Backup Manual Rápido (Arquivo JSON)</h4>
+                <p class="text-xs text-slate-400">Baixe todos os dados da <strong>RI 3D</strong> (filamentos, impressoras, projetos, rascunho atual e lucros) ou restaure em outro computador/celular.</p>
+                <div class="flex gap-3">
+                    <button onclick="exportBackupJSON()" class="flex-1 bg-ri-card hover:bg-slate-800 border border-ri-border text-white py-2.5 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-2 transition">
+                        <i class="fa-solid fa-download text-ri-electric"></i> Exportar JSON
+                    </button>
+                    <label class="flex-1 bg-ri-card hover:bg-slate-800 border border-ri-border text-white py-2.5 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition">
+                        <i class="fa-solid fa-upload text-emerald-400"></i> Importar JSON
+                        <input type="file" accept=".json" onchange="importBackupJSON(event)" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <div class="bg-ri-dark border border-ri-border rounded-xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h4 class="text-sm font-semibold text-white">2. Sincronização Automática (Firebase Plano Spark Gratuito)</h4>
+                    <span id="fb-badge" class="px-2 py-0.5 rounded text-[11px] bg-ri-card text-slate-400">Desconectado</span>
+                </div>
+                <p class="text-xs text-slate-400">
+                    Para sincronizar automaticamente entre celular e PC gratuitamente: acesse <strong>console.firebase.google.com</strong>, crie um projeto gratuito, ative o <em>Realtime Database</em> e cole a URL abaixo:
+                </p>
+                <div>
+                    <label class="block text-xs font-medium text-slate-400 mb-1">URL do Firebase Realtime Database</label>
+                    <input type="url" id="firebase-db-url" placeholder="https://ri3d-sistema-default-rtdb.firebaseio.com" class="w-full bg-ri-surface border border-ri-border rounded-xl px-3.5 py-2 text-xs font-mono text-white focus:border-ri-blue focus:outline-none">
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="connectFirebaseSync()" class="flex-1 bg-ri-blue hover:bg-ri-electric text-white font-semibold py-2 px-3 rounded-xl text-xs transition">
+                        Conectar & Sincronizar
+                    </button>
+                    <button onclick="disconnectFirebaseSync()" class="bg-ri-card hover:bg-slate-800 text-slate-300 py-2 px-3 rounded-xl text-xs transition">
+                        Desconectar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Visualizar / Imprimir Orçamento PDF -->
+    <div id="modal-print-quote" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-ri-surface border border-ri-border rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b border-ri-border pb-3 no-print">
+                <h3 class="text-lg font-bold text-white">Proposta Comercial / Orçamento — RI 3D</h3>
+                <div class="flex items-center gap-2">
+                    <button onclick="window.print()" class="bg-ri-blue hover:bg-ri-electric text-white px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-ri-blue/25">
+                        <i class="fa-solid fa-print"></i> Imprimir / Salvar PDF
+                    </button>
+                    <button onclick="closeModal('modal-print-quote')" class="p-2 text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            </div>
+
+            <!-- Printable Area (White Clean Paper with RI 3D Official Logo) -->
+            <div id="printable-quote-area" class="bg-white text-slate-900 rounded-xl p-8 space-y-6">
+                <div class="flex justify-between items-start border-b-2 border-slate-200 pb-5">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-14 h-14 rounded-xl bg-[#0b0d10] flex items-center justify-center p-1.5 flex-shrink-0">
+                            <svg viewBox="0 0 120 120" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M16 26 H54 C67 26 74 33 74 44 C74 53 68 59 59 61 L74 86 H59 L46 63 H30 V86 H16 V26 Z M30 38 V52 H52 C57 52 60 49 60 45 C60 40 57 38 52 38 H30 Z" fill="#f1f5f9"/>
+                                <path d="M84 6 C84 12 88 14 88 18" stroke="#0077ff" stroke-width="3" fill="none" stroke-linecap="round"/>
+                                <rect x="78" y="18" width="20" height="15" rx="2" fill="#334155"/>
+                                <polygon points="83,33 93,33 90,41 86,41" fill="#94a3b8"/>
+                                <path d="M88 41 C88 49 74 51 74 61" stroke="#0077ff" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+                                <g stroke="#0077ff" stroke-width="2.4" fill="none" stroke-linejoin="round">
+                                    <polygon points="74,61 88,69 88,85 74,93 60,85 60,69"/>
+                                    <line x1="74" y1="61" x2="74" y2="77"/>
+                                    <line x1="88" y1="69" x2="74" y2="77"/>
+                                    <line x1="60" y1="69" x2="74" y2="77"/>
+                                    <line x1="74" y1="77" x2="74" y2="93"/>
+                                </g>
+                                <path d="M96 44 L108 38 V86 H96 V44 Z" fill="#0077ff"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <h1 id="pdf-studio-name" class="text-2xl font-display font-extrabold text-slate-900 tracking-wide">RI <span class="text-[#0077ff]">3D</span></h1>
+                            <p id="pdf-studio-slogan" class="text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">Impressão que transforma ideias</p>
+                            <p id="pdf-studio-contact" class="text-xs text-slate-600 mt-1"></p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="inline-block px-3 py-1 bg-[#0b0d10] text-white font-mono font-bold text-xs rounded">ORÇAMENTO #<span id="pdf-quote-id">001</span></span>
+                        <p id="pdf-date" class="text-xs text-slate-500 mt-2"></p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                    <div>
+                        <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Cliente</span>
+                        <p id="pdf-client-name" class="text-sm font-bold text-slate-800">Cliente Exemplo</p>
+                        <p id="pdf-client-contact" class="text-xs text-slate-500 mt-0.5"></p>
+                    </div>
+                    <div>
+                        <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Projeto</span>
+                        <p id="pdf-project-name" class="text-sm font-bold text-slate-800">Peça Customizada</p>
+                    </div>
+                </div>
+
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b-2 border-slate-300 text-xs uppercase text-slate-500">
+                            <th class="py-2">Descrição / Especificação Técnica</th>
+                            <th class="py-2 text-center">Qtd</th>
+                            <th class="py-2 text-right">Unitário</th>
+                            <th class="py-2 text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200 text-sm">
+                        <tr>
+                            <td class="py-3">
+                                <p id="pdf-item-title" class="font-semibold text-slate-800">Impressão 3D</p>
+                                <p id="pdf-item-specs" class="text-xs text-slate-500">Material: PLA | Peso est.: 85g</p>
+                            </td>
+                            <td id="pdf-qty" class="py-3 text-center font-mono">1</td>
+                            <td id="pdf-unit-price" class="py-3 text-right font-mono">R$ 0,00</td>
+                            <td id="pdf-total-price" class="py-3 text-right font-mono font-bold">R$ 0,00</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1.5">
+                    <span class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold block">Materiais & Cores Especificados</span>
+                    <div id="pdf-materials-list" class="text-xs text-slate-700 space-y-1"></div>
+                </div>
+
+                <div class="flex justify-end pt-3 border-t border-slate-200">
+                    <div class="w-64 space-y-2">
+                        <div class="flex justify-between text-base font-bold text-white bg-[#0b0d10] p-3.5 rounded-lg">
+                            <span>VALOR TOTAL:</span>
+                            <span id="pdf-grand-total" class="font-mono text-[#38bdf8]">R$ 0,00</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="pdf-notes-box" class="text-xs text-slate-600 bg-slate-50 p-3.5 rounded border border-slate-200">
+                    <strong>Observações & Prazo:</strong> <span id="pdf-notes">Validade do orçamento: 7 dias.</span>
+                </div>
+
+                <div id="pdf-pix-box" class="text-xs text-center text-slate-500 pt-4 border-t border-slate-200">
+                    Dados para pagamento: <strong id="pdf-pix-info" class="text-slate-800"></strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- JAVASCRIPT LOGIC                                                          -->
+    <!-- ========================================================================= -->
+    <script>
+        // ==========================================
+        // 1. STATE & STORAGE ARCHITECTURE (RI 3D)
+        // ==========================================
+        const STORAGE_KEY = 'ri3d_platform_data_v3';
+        const FIREBASE_URL_KEY = 'ri3d_firebase_url';
+
+        const MONTH_NAMES_PT = [
+            'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+            'Julho', 'Agosto', 'Setembro', 'Out
